@@ -110,6 +110,35 @@ tr:first-child td input{font-weight:700;background:var(--panel)}
 .li{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
 .li:last-child{border-bottom:0}
 .muted{color:var(--muted);font-size:13px}
+
+/* v0.2: folders, due dates, priority, change requests */
+.crumbs{display:flex;align-items:center;gap:2px;padding-top:6px;font-size:14px;color:var(--muted);overflow-x:auto;white-space:nowrap;scrollbar-width:none}
+.crumbs button{padding:4px 6px;border-radius:6px;color:var(--muted)}
+.crumbs button.cur{color:var(--text);font-weight:600}
+.folder{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:6px 6px 6px 12px;display:flex;align-items:center;gap:10px;cursor:pointer}
+.folder:active{background:var(--panel2)}
+.folder .ic{font-size:22px}
+.badge{border-radius:6px;padding:1px 7px;font-size:12px;font-weight:600}
+.b-over{background:#ff6b6b33;color:#ff8a8a}
+.b-today{background:#ffb35b33;color:#ffc27a}
+.b-soon{background:#5b9dff26;color:#8fbcff}
+.b-later{background:var(--panel2);color:var(--muted)}
+.b-done{background:#4fd18b26;color:#7ee0a8}
+.p3{color:#ff8a8a;font-weight:800}.p2{color:#ffc27a;font-weight:800}.p1{color:#8fbcff;font-weight:800}
+.card.is-done h3{text-decoration:line-through;color:var(--muted)}
+.plan{display:grid;grid-template-columns:1fr 1fr;gap:4px 8px;margin:0 0 14px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.plan .full{grid-column:1/-1}
+.plan input,.plan select{padding:7px 8px;font-size:14px}
+.plan label{font-size:12px;color:var(--muted)}
+.folderbtn{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font-size:14px;width:100%;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cs{background:var(--panel);border:1px solid var(--line);border-left:4px solid #c58bff;border-radius:10px;padding:10px;display:grid;gap:4px}
+.cs label{font-size:12px;color:var(--muted);margin-top:4px}
+.block .cs input,.block .cs textarea,.block .cs select{padding:8px;font-size:14px;background:var(--panel2);border-color:var(--line)}
+.block .cs textarea{font-family:var(--mono);font-size:13px}
+.cs .cs-h{display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:14px;gap:8px}
+.unk pre{background:var(--panel);padding:8px;border-radius:8px;overflow:auto;font-size:12px}
+.sortsel{width:auto;padding:6px 8px;font-size:13px}
+.btn.sm{padding:6px 10px;font-size:14px}
 </style>
 </head>
 <body>
@@ -123,8 +152,8 @@ tr:first-child td input{font-weight:700;background:var(--panel)}
    Notebook v0.1 — single-file PWA
    Stores: spaces, notes (blocks inline), attachments, snippets
    ========================================================= */
-const APP_VERSION = '0.1.0';
-const DB_NAME = 'notebook-db', DB_VER = 1;
+const APP_VERSION = '0.2.0';
+const DB_NAME = 'notebook-db', DB_VER = 2;
 const $ = (s, r = document) => r.querySelector(s);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -138,16 +167,29 @@ let db;
 function openDB() {
   return new Promise((res, rej) => {
     const r = indexedDB.open(DB_NAME, DB_VER);
-    r.onupgradeneeded = () => {
-      const d = r.result;
-      d.createObjectStore('spaces', {keyPath: 'id'});
-      const n = d.createObjectStore('notes', {keyPath: 'id'});
-      n.createIndex('spaceId', 'spaceId');
-      const a = d.createObjectStore('attachments', {keyPath: 'id'});
-      a.createIndex('noteId', 'noteId');
-      d.createObjectStore('snippets', {keyPath: 'id'});
+    r.onupgradeneeded = e => {
+      const d = r.result, old = e.oldVersion;
+      if (old < 1) {
+        d.createObjectStore('spaces', {keyPath: 'id'});
+        const n = d.createObjectStore('notes', {keyPath: 'id'});
+        n.createIndex('spaceId', 'spaceId');
+        const a = d.createObjectStore('attachments', {keyPath: 'id'});
+        a.createIndex('noteId', 'noteId');
+        d.createObjectStore('snippets', {keyPath: 'id'});
+      }
+      if (old < 2) {
+        const f = d.createObjectStore('folders', {keyPath: 'id'});
+        f.createIndex('spaceId', 'spaceId');
+        d.createObjectStore('tombstones', {keyPath: 'id'}); // deletion log for future sync
+      }
     };
-    r.onsuccess = () => res(r.result);
+    r.onblocked = () => toast('Close other tabs using Notebook to finish updating');
+    r.onsuccess = () => {
+      const d = r.result;
+      // Another app on this origin (e.g. the design tool) or a newer tab is upgrading — step aside.
+      d.onversionchange = () => { d.close(); location.reload(); };
+      res(d);
+    };
     r.onerror = () => rej(r.error);
   });
 }
@@ -159,7 +201,7 @@ const put = (s, v) => req(tx(s, 'readwrite').put(v));
 const del = (s, k) => req(tx(s, 'readwrite').delete(k));
 
 /* ---------- State ---------- */
-const S = { spaces: [], notes: [], snippets: [], terms: new Map(), space: 'all', urlCache: new Map() };
+const S = { spaces: [], notes: [], folders: [], snippets: [], terms: new Map(), space: 'all', folder: null, sort: 'smart', lastList: '#/', urlCache: new Map() };
 
 const DEFAULT_SPACES = [
   {id: 'work', name: 'Work', color: '#5b9dff', order: 0, syncMode: 'local'},
@@ -182,10 +224,52 @@ async function loadAll() {
     for (const s of DEFAULT_SNIPPETS) await put('snippets', s);
     S.snippets = [...DEFAULT_SNIPPETS]; localStorage.setItem('nb-seeded', '1');
   }
-  try { S.space = localStorage.getItem('nb-space') || 'all'; } catch {}
+  S.folders = await getAll('folders');
+  try { S.space = localStorage.getItem('nb-space') || 'all'; S.sort = localStorage.getItem('nb-sort') || 'smart'; } catch {}
+  if (S.space !== 'all' && S.space !== 'upcoming' && !S.spaces.some(s => s.id === S.space)) S.space = 'all';
   rebuildTerms();
 }
 const spaceById = id => S.spaces.find(s => s.id === id) || {name: '—', color: '#666'};
+const isSpace = id => S.spaces.some(s => s.id === id);
+async function tomb(kind, id) { await put('tombstones', {id: kind + ':' + id, kind, ref: id, at: Date.now()}); }
+
+/* ---------- Folders ---------- */
+const folderById = id => id ? S.folders.find(f => f.id === id) : null;
+const childFolders = (spaceId, parentId) => S.folders.filter(f => f.spaceId === spaceId && (f.parentId || null) === (parentId || null)).sort((a, b) => a.name.localeCompare(b.name));
+function folderPath(id) { const p = []; let f = folderById(id), guard = 0; while (f && guard++ < 50) { p.unshift(f); f = folderById(f.parentId); } return p; }
+function descendantIds(id) { const out = [id]; for (let i = 0; i < out.length; i++) S.folders.filter(f => f.parentId === out[i]).forEach(f => out.push(f.id)); return out; }
+const pathLabel = n => folderPath(n.folderId).map(f => f.name).join(' / ');
+
+/* ---------- Due dates & priority ---------- */
+const PRI = ['None', 'Low', 'Med', 'High'];
+const DAY = 864e5;
+const startOfToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
+const fmtDue = t => { const d = new Date(t); return d.toLocaleDateString([], {weekday: 'short', month: 'short', day: 'numeric'}) + ' ' + d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}); };
+const toLocalInput = t => new Date(t - new Date(t).getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+const isActive = n => !!n.due && !n.done;
+function dueInfo(n) {
+  if (!n.due) return null;
+  if (n.done) return {cls: 'b-done', label: '✓ Done', bucket: 9};
+  const now = Date.now(), eod = startOfToday() + DAY, time = new Date(n.due).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+  if (n.due < now) return {cls: 'b-over', label: 'Overdue · ' + fmtDue(n.due), bucket: 0};
+  if (n.due < eod) return {cls: 'b-today', label: 'Today ' + time, bucket: 1};
+  if (n.due < eod + 6 * DAY) return {cls: 'b-soon', label: fmtDue(n.due), bucket: 2};
+  return {cls: 'b-later', label: fmtDue(n.due), bucket: 3};
+}
+const SORTS = {smart: 'Smart sort', updated: 'Last edited', due: 'Due date', priority: 'Priority', title: 'Title A–Z'};
+function sortNotes(arr, mode) {
+  const urgency = n => { if (!isActive(n)) return 0; const h = (n.due - Date.now()) / 36e5; return h < 0 ? 3 : h < 48 ? 2 : h < 168 ? 1 : 0; };
+  const cmp = {
+    updated: (a, b) => b.updated - a.updated,
+    title: (a, b) => (a.title || '').localeCompare(b.title || ''),
+    priority: (a, b) => (b.priority || 0) - (a.priority || 0) || b.updated - a.updated,
+    due: (a, b) => (isActive(b) - isActive(a)) || ((a.due || 0) - (b.due || 0)) || b.updated - a.updated,
+    // Smart: overdue → due within 48h → due this week, then priority, then recently edited
+    smart: (a, b) => (urgency(b) - urgency(a)) || (urgency(a) && urgency(b) ? a.due - b.due : 0) || (b.priority || 0) - (a.priority || 0) || b.updated - a.updated,
+  }[mode] || ((a, b) => b.updated - a.updated);
+  return arr.sort((a, b) => (b.pinned - a.pinned) || cmp(a, b));
+}
+const dueCount = () => S.notes.filter(n => isActive(n) && n.due < startOfToday() + DAY).length;
 
 /* ---------- Text extraction / terms ---------- */
 function noteText(n) {
@@ -196,6 +280,7 @@ function noteText(n) {
     else if (b.type === 'table') parts.push((b.rows || []).map(r => r.join(' ')).join('\n'));
     else if (b.type === 'image') parts.push(b.caption || '');
     else if (b.type === 'file') parts.push(b.name || '');
+    else if (b.type === 'changespec') parts.push([b.project, b.target, b.element, b.before, b.after, b.why, b.status].filter(Boolean).join('\n'));
   }
   return parts.join('\n');
 }
@@ -253,7 +338,10 @@ function search(q, f = {}) {
   const out = [];
   for (const n of S.notes) {
     if (f.space && f.space !== 'all' && n.spaceId !== f.space) continue;
-    if (f.type && !(n.blocks || []).some(b => b.type === f.type)) continue;
+    if (f.type === 'due') { if (!isActive(n)) continue; }
+    else if (f.type === 'overdue') { if (!isActive(n) || n.due >= Date.now()) continue; }
+    else if (f.type === 'high') { if ((n.priority || 0) < 3) continue; }
+    else if (f.type && !(n.blocks || []).some(b => b.type === f.type)) continue;
     if (f.tag && !(n.tags || []).includes(f.tag)) continue;
     const title = (n.title || '').toLowerCase();
     const body = noteText(n).toLowerCase();
@@ -278,7 +366,7 @@ function search(q, f = {}) {
 }
 function excerpt(n, hit) {
   const txt = noteText(n).replace(/\s+/g, ' ').trim();
-  const body = txt.slice((n.title || '').length).trim() || txt;
+  const body = txt.slice((n.title || '').length).trim();
   if (!hit) return esc(body.slice(0, 140));
   const i = body.toLowerCase().indexOf(hit);
   if (i < 0) return esc(body.slice(0, 140));
@@ -322,7 +410,50 @@ function menu(title, opts) {
       el => el.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) { close(); res(opts[+b.dataset.i].value); } }));
   });
 }
-function confirmBox(msg) { return menu(msg, [{label: 'Yes, delete', value: true, danger: true}, {label: 'Cancel', value: false}]); }
+function confirmBox(msg, yes = 'Yes, delete') { return menu(msg, [{label: yes, value: true, danger: true}, {label: 'Cancel', value: false}]); }
+function promptBox(title, value = '', placeholder = '') {
+  return new Promise(res => {
+    sheet(`<h4>${esc(title)}</h4><div class="field"><input id="pIn" value="${esc(value)}" placeholder="${esc(placeholder)}" enterkeyhint="done"></div><button class="btn" id="pOk" style="width:100%">Save</button>`, (el, close) => {
+      const inp = $('#pIn', el); setTimeout(() => { inp.focus(); inp.select(); }, 50);
+      const ok = () => { const v = inp.value.trim(); close(); res(v || null); };
+      $('#pOk', el).onclick = ok; inp.onkeydown = e => { if (e.key === 'Enter') ok(); };
+    });
+  });
+}
+function pickFolder(spaceId, exclude = [], title = 'Move to folder') {
+  return new Promise(res => {
+    const rows = [`<button class="opt" data-f="">🏠 ${esc(spaceById(spaceId).name)} <span class="muted">(top level)</span></button>`];
+    const walk = (pid, depth) => { for (const f of childFolders(spaceId, pid)) { if (exclude.includes(f.id)) continue; rows.push(`<button class="opt" data-f="${f.id}" style="padding-left:${12 + depth * 20}px">📁 ${esc(f.name)}</button>`); walk(f.id, depth + 1); } };
+    walk(null, 1);
+    const close = sheet(`<h4>${esc(title)}</h4>${rows.join('')}<button class="opt" data-new="1" style="color:var(--accent)">＋ New folder here…</button>`, el => el.addEventListener('click', async e => {
+      const b = e.target.closest('[data-f]');
+      if (b) { close(); res({folderId: b.dataset.f || null}); }
+      if (e.target.closest('[data-new]')) { close(); const f = await createFolder(spaceId, null); res(f ? {folderId: f.id} : null); }
+    }));
+  });
+}
+async function createFolder(spaceId, parentId) {
+  const name = await promptBox('New folder', '', 'Folder name');
+  if (!name) return null;
+  const f = {id: uid(), spaceId, parentId: parentId || null, name, created: Date.now(), updated: Date.now()};
+  await put('folders', f); S.folders.push(f); return f;
+}
+async function folderMenu(id) {
+  const f = folderById(id); if (!f) return;
+  const v = await menu('📁 ' + f.name, [
+    {label: '✎ Rename', value: 'rename'}, {label: '＋ New subfolder', value: 'sub'},
+    {label: '↪ Move…', value: 'move'}, {label: '🗑 Delete folder', value: 'del', danger: true}]);
+  if (v === 'rename') { const n = await promptBox('Rename folder', f.name); if (n) { f.name = n; f.updated = Date.now(); await put('folders', f); } }
+  if (v === 'sub') await createFolder(f.spaceId, f.id);
+  if (v === 'move') { const r = await pickFolder(f.spaceId, descendantIds(f.id), 'Move “' + f.name + '” into…'); if (r) { f.parentId = r.folderId; f.updated = Date.now(); await put('folders', f); } }
+  if (v === 'del' && await confirmBox('Delete “' + f.name + '”? Its notes and subfolders move up one level.', 'Delete folder')) {
+    for (const c of S.folders.filter(x => x.parentId === f.id)) { c.parentId = f.parentId || null; await put('folders', c); }
+    for (const n of S.notes.filter(x => x.folderId === f.id)) { n.folderId = f.parentId || null; await put('notes', n); }
+    await del('folders', f.id); await tomb('folder', f.id); S.folders = S.folders.filter(x => x.id !== f.id);
+    if (S.folder === f.id) { S.folder = f.parentId || null; return go(S.folder ? '#/f/' + S.folder : '#/'); }
+  }
+  route();
+}
 function viewImage(src) { const v = document.createElement('div'); v.className = 'viewer'; v.innerHTML = `<img src="${src}">`; v.onclick = () => v.remove(); document.body.append(v); }
 
 /* ---------- Routing ---------- */
@@ -334,6 +465,12 @@ async function route() {
   if (h.startsWith('/note/')) return renderEditor(h.slice(6));
   if (h === '/search') return renderSearch();
   if (h === '/settings') return renderSettings();
+  if (h.startsWith('/f/')) {
+    const f = folderById(h.slice(3));
+    if (!f) return go('#/');
+    S.space = f.spaceId; S.folder = f.id; return renderList();
+  }
+  S.folder = null;
   renderList();
 }
 
@@ -342,43 +479,84 @@ function spaceChips(active, includeAll = true) {
   return (includeAll ? `<button class="chip ${active === 'all' ? 'on' : ''}" data-space="all">All</button>` : '') +
     S.spaces.map(s => `<button class="chip ${active === s.id ? 'on' : ''}" style="--c:${s.color}" data-space="${s.id}">${active === s.id ? '' : `<span class="dot" style="--c:${s.color}"></span>`}${esc(s.name)}</button>`).join('');
 }
-async function cardHTML(n, ex) {
+async function cardHTML(n, ex, showPath = true) {
   const sp = spaceById(n.spaceId);
   const img = (n.blocks || []).find(b => b.type === 'image');
   const thumb = img ? `<img class="thumb" src="${await attURL(img.attId)}" alt="">` : '';
-  const counts = [];
+  const meta = [];
+  if (n.priority) meta.push(`<span class="p${n.priority}" title="${PRI[n.priority]} priority">${'!'.repeat(n.priority)}</span>`);
+  const di = dueInfo(n);
+  if (di) meta.push(`<span class="badge ${di.cls}">⏰ ${di.label}</span>`);
+  meta.push(`<span>${fmtDate(n.updated)}</span>`);
+  const path = pathLabel(n);
+  if (showPath && (S.space === 'all' || S.space === 'upcoming' || location.hash === '#/search')) meta.push(`<span><span class="dot" style="--c:${sp.color}"></span>${esc(sp.name)}${path ? ' / ' + esc(path) : ''}</span>`);
+  else if (showPath && path) meta.push(`<span>📁 ${esc(path)}</span>`);
   const ck = (n.blocks || []).filter(b => b.type === 'checklist').flatMap(b => b.items || []);
-  if (ck.length) counts.push(`☑ ${ck.filter(i => i.done).length}/${ck.length}`);
+  if (ck.length) meta.push(`<span>☑ ${ck.filter(i => i.done).length}/${ck.length}</span>`);
   const files = (n.blocks || []).filter(b => b.type === 'file').length;
-  if (files) counts.push(`📎 ${files}`);
-  return `<div class="card" style="--c:${sp.color}" data-id="${n.id}">
+  if (files) meta.push(`<span>📎 ${files}</span>`);
+  const cs = (n.blocks || []).filter(b => b.type === 'changespec').length;
+  if (cs) meta.push(`<span>🎨 ${cs}</span>`);
+  return `<div class="card ${n.done ? 'is-done' : ''}" style="--c:${sp.color}" data-id="${n.id}">
     <div class="grow"><h3>${n.pinned ? '📌 ' : ''}${esc(n.title || 'Untitled')}</h3>
     <p>${ex ?? excerpt(n)}</p>
-    <div class="meta"><span>${fmtDate(n.updated)}</span>${S.space === 'all' ? `<span><span class="dot" style="--c:${sp.color}"></span>${esc(sp.name)}</span>` : ''}${counts.map(c => `<span>${c}</span>`).join('')}${(n.tags || []).map(t => `<span class="tag">#${esc(t)}</span>`).join('')}</div></div>${thumb}</div>`;
+    <div class="meta">${meta.join('')}${(n.tags || []).map(t => `<span class="tag">#${esc(t)}</span>`).join('')}</div></div>${thumb}</div>`;
 }
 async function renderList() {
-  const notes = S.notes.filter(n => S.space === 'all' || n.spaceId === S.space)
-    .sort((a, b) => (b.pinned - a.pinned) || b.updated - a.updated);
-  const pinned = notes.filter(n => n.pinned), rest = notes.filter(n => !n.pinned);
-  let body = '';
-  if (pinned.length) body += `<div class="section-h">Pinned</div>` + (await Promise.all(pinned.map(n => cardHTML(n)))).join('');
-  if (rest.length) body += (pinned.length ? `<div class="section-h">Notes</div>` : '') + (await Promise.all(rest.map(n => cardHTML(n)))).join('');
+  S.lastList = location.hash || '#/';
+  const mode = S.space, inSpace = isSpace(mode);
+  const cards = async (arr, showPath) => (await Promise.all(arr.map(n => cardHTML(n, undefined, showPath)))).join('');
+  let body = '', crumbs = '';
+  if (mode === 'upcoming') {
+    const items = S.notes.filter(isActive).sort((a, b) => a.due - b.due);
+    for (const [label, bk] of [['Overdue', 0], ['Today', 1], ['Next 7 days', 2], ['Later', 3]]) {
+      const g = items.filter(n => dueInfo(n).bucket === bk);
+      if (g.length) body += `<div class="section-h">${label} · ${g.length}</div>` + await cards(g, true);
+    }
+    if (!body) body = `<div class="empty">Nothing due.<br>Set a due date on any note and it shows up here, across all spaces.</div>`;
+  } else {
+    const notes = sortNotes(mode === 'all' ? [...S.notes] : S.notes.filter(n => n.spaceId === mode && (n.folderId || null) === (S.folder || null)), S.sort);
+    if (inSpace) {
+      crumbs = `<div class="crumbs" id="crumbs"><button data-crumb="" class="${S.folder ? '' : 'cur'}">${esc(spaceById(mode).name)}</button>` +
+        folderPath(S.folder).map((f, i, a) => `<span>›</span><button data-crumb="${f.id}" class="${i === a.length - 1 ? 'cur' : ''}">${esc(f.name)}</button>`).join('') + `</div>`;
+      body += childFolders(mode, S.folder).map(f => {
+        const ids = descendantIds(f.id), c = S.notes.filter(n => ids.includes(n.folderId)).length;
+        const sub = S.folders.filter(x => x.parentId === f.id).length;
+        return `<div class="folder" data-folder="${f.id}"><span class="ic">📁</span><span class="grow">${esc(f.name)}</span><span class="muted">${sub ? sub + ' folders · ' : ''}${c} notes</span><button class="icon-btn" data-fmenu="${f.id}" style="width:36px;height:36px;font-size:18px">⋮</button></div>`;
+      }).join('');
+    }
+    const pinned = notes.filter(n => n.pinned), rest = notes.filter(n => !n.pinned);
+    if (pinned.length) body += `<div class="section-h">Pinned</div>` + await cards(pinned, !inSpace);
+    if (rest.length) body += (pinned.length ? `<div class="section-h">Notes</div>` : '') + await cards(rest, !inSpace);
+    if (!body) body = `<div class="empty">${S.folder ? 'This folder is empty.' : 'No notes here yet.'}<br>Tap + to start one.</div>`;
+  }
+  const dc = dueCount();
   $('#app').innerHTML = `
   <div class="top"><div class="row"><div class="title grow">Notebook</div>
     <button class="icon-btn" id="bSearch" aria-label="Search">🔍</button>
     <button class="icon-btn" id="bSettings" aria-label="Settings">⚙️</button></div>
-    <div class="chips" id="spaceChips">${spaceChips(S.space)}</div></div>
-  <div class="list">${body || `<div class="empty">No notes here yet.<br>Tap + to start one.</div>`}</div>
+    <div class="chips" id="spaceChips"><button class="chip ${mode === 'upcoming' ? 'on' : ''}" style="--c:#ffb35b" data-space="upcoming">⏰ Due${dc ? ' · ' + dc : ''}</button>${spaceChips(mode)}</div>
+    ${mode === 'upcoming' ? '' : `<div class="row" style="padding-top:6px"><select class="sortsel" id="sortSel">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}" ${S.sort === k ? 'selected' : ''}>${v}</option>`).join('')}</select><div class="grow"></div>${inSpace ? '<button class="btn ghost sm" id="bNewFolder">＋ Folder</button>' : ''}</div>`}
+    ${crumbs}</div>
+  <div class="list">${body}</div>
   <button class="fab" id="fab" aria-label="New note">+</button>`;
   $('#bSearch').onclick = () => go('#/search');
   $('#bSettings').onclick = () => go('#/settings');
-  $('#spaceChips').onclick = e => { const c = e.target.closest('[data-space]'); if (!c) return; S.space = c.dataset.space; localStorage.setItem('nb-space', S.space); renderList(); };
-  $('.list').onclick = e => { const c = e.target.closest('.card'); if (c) go('#/note/' + c.dataset.id); };
+  $('#spaceChips').onclick = e => { const c = e.target.closest('[data-space]'); if (!c) return; S.space = c.dataset.space; S.folder = null; localStorage.setItem('nb-space', S.space); go('#/'); };
+  $('#sortSel') && ($('#sortSel').onchange = e => { S.sort = e.target.value; localStorage.setItem('nb-sort', S.sort); renderList(); });
+  $('#bNewFolder') && ($('#bNewFolder').onclick = async () => { if (await createFolder(mode, S.folder)) renderList(); });
+  $('#crumbs') && ($('#crumbs').onclick = e => { const b = e.target.closest('[data-crumb]'); if (b) go(b.dataset.crumb ? '#/f/' + b.dataset.crumb : '#/'); });
+  $('.list').onclick = e => {
+    const fm = e.target.closest('[data-fmenu]'); if (fm) { e.stopPropagation(); return folderMenu(fm.dataset.fmenu); }
+    const f = e.target.closest('[data-folder]'); if (f) return go('#/f/' + f.dataset.folder);
+    const c = e.target.closest('.card'); if (c) go('#/note/' + c.dataset.id);
+  };
   $('#fab').onclick = newNote;
 }
 async function newNote() {
-  const spaceId = S.space === 'all' ? S.spaces[0].id : S.space;
-  const n = {id: uid(), spaceId, title: '', tags: [], pinned: false, created: Date.now(), updated: Date.now(), blocks: [{id: uid(), type: 'text', content: ''}]};
+  const inSpace = isSpace(S.space);
+  const n = {id: uid(), spaceId: inSpace ? S.space : S.spaces[0].id, folderId: inSpace ? S.folder : null, title: '', tags: [], pinned: false,
+    priority: 0, due: null, done: false, created: Date.now(), updated: Date.now(), blocks: [{id: uid(), type: 'text', content: ''}]};
   await put('notes', n); S.notes.push(n);
   go('#/note/' + n.id);
   setTimeout(() => $('.ed-title')?.focus(), 50);
@@ -393,7 +571,7 @@ function renderSearch() {
     <input id="q" class="grow" placeholder="Search all notes…" value="${esc(SF.q)}" autocomplete="off" enterkeyhint="search"></div>
     <div class="chips" id="sSpace">${spaceChips(SF.space)}</div>
     <div class="row" style="padding-top:6px">
-      <select id="sType" class="grow"><option value="">Any content</option>${['checklist','table','image','file','code'].map(t => `<option ${SF.type === t ? 'selected' : ''} value="${t}">Has ${t === 'file' ? 'attachment' : t}</option>`).join('')}</select>
+      <select id="sType" class="grow"><option value="">Anything</option>${[['due', 'Has open due date'], ['overdue', 'Overdue'], ['high', 'High priority'], ['checklist', 'Has checklist'], ['table', 'Has table'], ['image', 'Has image'], ['file', 'Has attachment'], ['code', 'Has code'], ['changespec', 'Has change request']].map(([v, l]) => `<option ${SF.type === v ? 'selected' : ''} value="${v}">${l}</option>`).join('')}</select>
       <select id="sTag" class="grow"><option value="">Any tag</option>${allTags.map(t => `<option ${SF.tag === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
     </div></div>
   <div class="list" id="results"></div>`;
@@ -404,7 +582,7 @@ function renderSearch() {
       : `<div class="empty">${SF.q.trim() ? 'No matches.' : 'Type to search titles, text, tables, checklists, captions and tags.'}</div>`;
   };
   $('#q').oninput = run;
-  $('#bBack').onclick = () => go('#/');
+  $('#bBack').onclick = () => go(S.lastList || '#/');
   $('#sSpace').onclick = e => { const c = e.target.closest('[data-space]'); if (!c) return; SF.space = c.dataset.space; $('#sSpace').innerHTML = spaceChips(SF.space); run(); };
   $('#sType').onchange = e => { SF.type = e.target.value; run(); };
   $('#sTag').onchange = e => { SF.tag = e.target.value; run(); };
@@ -420,10 +598,12 @@ async function saveNow() { clearTimeout(saveTimer); if (!N) return; await put('n
 const BLOCK_TYPES = [
   {type: 'text', label: '¶ Text'}, {type: 'heading', label: 'H Heading'}, {type: 'checklist', label: '☑ Checklist'},
   {type: 'table', label: '▦ Table'}, {type: 'image', label: '🖼 Image'}, {type: 'file', label: '📎 File'},
-  {type: 'code', label: '</> Code'}, {type: 'divider', label: '— Divider'},
+  {type: 'code', label: '</> Code'}, {type: 'changespec', label: '🎨 Change request'}, {type: 'divider', label: '— Divider'},
 ];
+const CS_STATUS = ['proposed', 'sent', 'applied', 'rejected'];
 function newBlock(type) {
   const b = {id: uid(), type};
+  if (type === 'changespec') Object.assign(b, {project: '', target: '', element: '', before: '', after: '', why: '', status: 'proposed', source: 'notebook'});
   if (type === 'text' || type === 'heading' || type === 'code') b.content = '';
   if (type === 'checklist') b.items = [{text: '', done: false}];
   if (type === 'table') b.rows = [['Column 1', 'Column 2', 'Column 3'], ['', '', ''], ['', '', '']];
@@ -447,16 +627,32 @@ async function renderEditor(id) {
       <select id="spaceSel">${S.spaces.map(s => `<option value="${s.id}" ${s.id === N.spaceId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
       <div class="tagbox" id="tagbox"></div>
     </div>
+    <div class="plan">
+      <div class="full"><button class="folderbtn" id="bFolder">📁 ${esc(sp.name)}${pathLabel(N) ? ' / ' + esc(pathLabel(N)) : ' <span class="muted">(top level)</span>'}</button></div>
+      <div><label>Due</label><input type="datetime-local" id="dueIn" value="${N.due ? toLocalInput(N.due) : ''}"></div>
+      <div><label>Priority</label><select id="priIn">${PRI.map((p, i) => `<option value="${i}" ${(N.priority || 0) === i ? 'selected' : ''}>${i ? '!'.repeat(i) + ' ' + p : 'None'}</option>`).join('')}</select></div>
+      ${N.due ? `<div class="full row" style="padding-top:4px">
+        <label class="row" style="gap:8px;font-size:15px;color:var(--text)"><input type="checkbox" id="doneIn" style="width:22px;height:22px;accent-color:var(--ok)" ${N.done ? 'checked' : ''}>Done</label>
+        <div class="grow"></div>
+        <button class="btn ghost sm" id="bClearDue">Clear</button>
+        <button class="btn ghost sm" id="bCal">📅 Calendar</button></div>` : ''}
+    </div>
     <div id="blocks"></div>
     <div class="addbar" id="addbar">${BLOCK_TYPES.map(t => `<button data-add="${t.type}">${t.label}</button>`).join('')}</div>
   </div>`;
-  $('#bBack').onclick = async () => { await saveNow(); go('#/'); };
+  $('#bBack').onclick = async () => { await saveNow(); go(S.lastList || '#/'); };
   $('#bPin').onclick = () => { N.pinned = !N.pinned; $('#bPin').textContent = N.pinned ? '📌' : '📍'; touch(); };
   $('#bMore').onclick = noteMenu;
   const t = $('.ed-title');
   t.oninput = () => { N.title = t.value; touch(); };
   t.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('#blocks textarea, #blocks input')?.focus(); } };
-  $('#spaceSel').onchange = e => { N.spaceId = e.target.value; touch(); renderEditor(N.id); };
+  $('#spaceSel').onchange = e => { N.spaceId = e.target.value; N.folderId = null; touch(); renderEditor(N.id); };
+  $('#bFolder').onclick = moveNote;
+  $('#dueIn').onchange = e => { N.due = e.target.value ? new Date(e.target.value).getTime() : null; N.alerted = false; if (!N.due) N.done = false; touch(); renderEditor(N.id); };
+  $('#priIn').onchange = e => { N.priority = +e.target.value; touch(); };
+  $('#doneIn') && ($('#doneIn').onchange = e => { N.done = e.target.checked; touch(); checkDue(); });
+  $('#bClearDue') && ($('#bClearDue').onclick = () => { N.due = null; N.done = false; N.alerted = false; touch(); renderEditor(N.id); });
+  $('#bCal') && ($('#bCal').onclick = () => addToCalendar(N));
   renderTags();
   $('#addbar').onclick = e => { const b = e.target.closest('[data-add]'); if (b) addBlock(b.dataset.add); };
   await renderBlocks();
@@ -513,6 +709,19 @@ async function renderBlocks() {
         inner = `<div class="img-block"><img src="${await attURL(b.attId)}" data-act="view" alt=""><input type="text" data-k="caption" data-predict placeholder="Caption…" value="${esc(b.caption)}"></div>`; break;
       case 'file':
         inner = `<div class="file-block"><span class="ic">📄</span><div class="grow"><div>${esc(b.name)}</div><div class="muted">${fmtSize(b.size || 0)}</div></div><button class="btn ghost" data-act="open">Open</button></div>`; break;
+      case 'changespec':
+        inner = `<div class="cs"><div class="cs-h"><span>🎨 Change request${b.source && b.source !== 'notebook' ? ` <span class="muted">· from ${esc(b.source)}</span>` : ''}</span>
+          <select data-k="status" style="width:auto">${CS_STATUS.map(s => `<option ${b.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+          <label>Project</label><input type="text" data-k="project" data-predict value="${esc(b.project)}" placeholder="e.g. BowlingDB">
+          <label>Screen / file</label><input type="text" data-k="target" data-predict value="${esc(b.target)}" placeholder="e.g. index.html › Score entry">
+          <label>Element</label><input type="text" data-k="element" value="${esc(b.element)}" placeholder="#saveBtn, .card, Vendor dropdown" autocapitalize="off">
+          <label>Current</label><textarea data-k="before" rows="1" spellcheck="false">${esc(b.before)}</textarea>
+          <label>Proposed</label><textarea data-k="after" rows="1" spellcheck="false">${esc(b.after)}</textarea>
+          <label>Why</label><textarea data-k="why" rows="1" data-predict>${esc(b.why)}</textarea>
+          ${b.shotAttId ? `<img src="${await attURL(b.shotAttId)}" data-act="view" style="max-width:100%;border-radius:8px;margin-top:6px">` : ''}</div>`;
+        break;
+      default: // block types added later (e.g. by the design tool) are preserved untouched
+        inner = `<div class="unk muted">Block type “${esc(b.type)}” isn't supported in this version — it's kept as-is.<pre>${esc(JSON.stringify(b, null, 1).slice(0, 600))}</pre></div>`;
     }
     return `<div class="block b-${b.type}" data-i="${i}">${inner}<button class="bmenu" data-act="menu">⋮</button></div>`;
   }));
@@ -589,10 +798,12 @@ async function blockMenu(i) {
 }
 async function noteMenu() {
   const v = await menu(N.title || 'Untitled', [
+    {label: '📁 Move to folder…', value: 'move'},
     {label: '⧉ Duplicate note', value: 'dup'},
     {label: '⇪ Share / copy as text', value: 'share'},
     {label: '🗑 Delete note', value: 'del', danger: true},
   ]);
+  if (v === 'move') return moveNote();
   if (v === 'dup') {
     await saveNow();
     const c = JSON.parse(JSON.stringify(N)); c.id = uid(); c.title = (c.title || 'Untitled') + ' (copy)'; c.created = c.updated = Date.now();
@@ -607,11 +818,20 @@ async function noteMenu() {
   if (v === 'del' && await confirmBox('Delete this note?')) {
     const atts = await req(tx('attachments').index('noteId').getAllKeys(N.id));
     for (const k of atts) await del('attachments', k);
-    await del('notes', N.id); S.notes = S.notes.filter(n => n.id !== N.id); N = null; rebuildTerms(); go('#/');
+    await del('notes', N.id); await tomb('note', N.id); S.notes = S.notes.filter(n => n.id !== N.id); N = null; rebuildTerms(); go(S.lastList || '#/');
   }
+}
+async function moveNote() {
+  const r = await pickFolder(N.spaceId);
+  if (!r) return;
+  N.folderId = r.folderId; touch(); await saveNow(); renderEditor(N.id);
 }
 function noteAsText(n) {
   const out = [n.title ? '# ' + n.title : ''];
+  const info = [spaceById(n.spaceId).name + (pathLabel(n) ? ' / ' + pathLabel(n) : '')];
+  if (n.due) info.push('Due ' + fmtDue(n.due) + (n.done ? ' (done)' : ''));
+  if (n.priority) info.push(PRI[n.priority] + ' priority');
+  out.push(info.join(' · '));
   if (n.tags?.length) out.push(n.tags.map(t => '#' + t).join(' '));
   for (const b of n.blocks) {
     if (b.type === 'text') out.push(b.content);
@@ -622,6 +842,7 @@ function noteAsText(n) {
     if (b.type === 'table') out.push(b.rows.map((r, i) => '| ' + r.join(' | ') + ' |' + (i === 0 ? '\n|' + r.map(() => ' --- |').join('') : '')).join('\n'));
     if (b.type === 'image') out.push(`[image${b.caption ? ': ' + b.caption : ''}]`);
     if (b.type === 'file') out.push(`[attachment: ${b.name}]`);
+    if (b.type === 'changespec') out.push(`### Change request (${b.status})\n- Project: ${b.project || ''}\n- Screen/file: ${b.target || ''}\n- Element: ${b.element || ''}\n- Current: ${b.before || ''}\n- Proposed: ${b.after || ''}\n- Why: ${b.why || ''}`);
   }
   return out.filter(Boolean).join('\n\n');
 }
@@ -713,6 +934,40 @@ document.addEventListener('focusin', e => updateSuggest(e.target));
 document.addEventListener('focusout', () => setTimeout(() => { if (!document.activeElement?.matches?.('[data-predict]')) hideSuggest(); }, 120));
 document.addEventListener('selectionchange', () => { const a = document.activeElement; if (a?.matches?.('[data-predict]')) updateSuggest(a); });
 
+/* ---------- Reminders ---------- */
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function icsFor(n) {
+  const f = t => new Date(t).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const e = s => String(s || '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/[,;]/g, m => '\\' + m);
+  const fold = l => { const o = []; while (l.length > 74) { o.push(l.slice(0, 74)); l = ' ' + l.slice(74); } o.push(l); return o.join('\r\n'); };
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Notebook//EN', 'BEGIN:VEVENT', `UID:${n.id}@notebook`, `DTSTAMP:${f(Date.now())}`,
+    `DTSTART:${f(n.due)}`, `DTEND:${f(n.due + 30 * 6e4)}`, `SUMMARY:${e(n.title || 'Notebook reminder')}`, `DESCRIPTION:${e(noteAsText(n).slice(0, 1500))}`,
+    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${e(n.title || 'Reminder')}`, 'TRIGGER:-PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].map(fold).join('\r\n');
+}
+async function addToCalendar(n) {
+  const file = new File([icsFor(n)], (n.title || 'reminder').replace(/[^\w-]+/g, '_').slice(0, 40) + '.ics', {type: 'text/calendar'});
+  if (!isIOS && navigator.canShare?.({files: [file]})) { try { await navigator.share({files: [file], title: n.title}); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  const l = document.createElement('a'); l.href = URL.createObjectURL(file); l.download = file.name; l.click();
+}
+async function notify(n) {
+  const title = '⏰ ' + (n.title || 'Untitled');
+  if (localStorage.getItem('nb-notify') !== '1' || window.Notification?.permission !== 'granted') { toast(title + ' is due'); return; }
+  const opts = {body: 'Due ' + fmtDue(n.due), tag: n.id, icon: 'icon-192.png', data: {url: location.pathname + '#/note/' + n.id}};
+  try { const reg = await navigator.serviceWorker?.getRegistration(); if (reg) return reg.showNotification(title, opts); } catch {}
+  try { new Notification(title, opts); } catch { toast(title + ' is due'); }
+}
+async function checkDue() {
+  if (!db) return;
+  const now = Date.now();
+  for (const n of S.notes) {
+    if (isActive(n) && n.due <= now && !n.alerted) { n.alerted = true; await put('notes', n); notify(n); }
+  }
+  const c = dueCount();
+  try { c ? navigator.setAppBadge?.(c) : navigator.clearAppBadge?.(); } catch {}
+}
+setInterval(checkDue, 30000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDue(); });
+
 /* ---------- Settings ---------- */
 async function renderSettings() {
   let usage = '';
@@ -721,11 +976,15 @@ async function renderSettings() {
   $('#app').innerHTML = `
   <div class="top"><div class="row"><button class="icon-btn" id="bBack">←</button><div class="title grow">Settings</div></div></div>
   <div class="settings">
-    <div class="box"><h3>Spaces</h3><div id="spaceList">${S.spaces.map(s => `<div class="li"><span class="dot" style="--c:${s.color}"></span><span class="grow">${esc(s.name)} <span class="muted">· ${S.notes.filter(n => n.spaceId === s.id).length} notes</span></span><button class="btn ghost" data-edit-space="${s.id}">Edit</button></div>`).join('')}</div>
+    <div class="box"><h3>Spaces</h3><div id="spaceList">${S.spaces.map(s => `<div class="li"><span class="dot" style="--c:${s.color}"></span><span class="grow">${esc(s.name)} <span class="muted">· ${S.notes.filter(n => n.spaceId === s.id).length} notes · ${s.syncMode === 'sync' ? '⇅ sync' : '🔒 local'}</span></span><button class="btn ghost" data-edit-space="${s.id}">Edit</button></div>`).join('')}</div>
       <button class="mini" id="addSpace">+ Add space</button></div>
     <div class="box"><h3>Snippets</h3><div class="muted" style="margin-bottom:6px">Type the trigger then a space to expand, or tap it in the suggestion bar. Use {{date}} / {{time}}.</div>
       <div id="snipList">${S.snippets.map(s => `<div class="li"><code class="grow">${esc(s.trigger)}</code><span class="muted">${s.spaceId ? esc(spaceById(s.spaceId).name) : 'All spaces'}</span><button class="btn ghost" data-edit-snip="${s.id}">Edit</button></div>`).join('')}</div>
       <button class="mini" id="addSnip">+ Add snippet</button></div>
+    <div class="box"><h3>Reminders</h3>
+      <div class="muted" style="margin-bottom:10px">While Notebook is open, due notes pop an alert and the app icon shows a count of overdue + due-today notes (Android & Windows). For an alert when the app is closed, use 📅 Calendar on the note — your phone's calendar handles it.</div>
+      <div class="row"><span class="grow">System notifications: <b>${!window.Notification ? 'not supported here' : Notification.permission === 'granted' && localStorage.getItem('nb-notify') === '1' ? 'on' : 'off'}</b></span>
+      ${window.Notification ? `<button class="btn ghost sm" id="bNotify">${localStorage.getItem('nb-notify') === '1' && Notification.permission === 'granted' ? 'Turn off' : 'Turn on'}</button>` : ''}</div></div>
     <div class="box"><h3>Data</h3>
       <div class="muted" style="margin-bottom:10px">${S.notes.length} notes · ${usage} · Storage ${persisted ? 'protected ✓' : 'not protected (browser may clear it under pressure)'}</div>
       <div class="row" style="flex-wrap:wrap">
@@ -740,6 +999,11 @@ async function renderSettings() {
   $('#spaceList').onclick = e => { const b = e.target.closest('[data-edit-space]'); if (b) editSpace(b.dataset.editSpace); };
   $('#addSnip').onclick = () => editSnippet(null);
   $('#snipList').onclick = e => { const b = e.target.closest('[data-edit-snip]'); if (b) editSnippet(b.dataset.editSnip); };
+  $('#bNotify') && ($('#bNotify').onclick = async () => {
+    if (localStorage.getItem('nb-notify') === '1' && Notification.permission === 'granted') localStorage.setItem('nb-notify', '0');
+    else { const p = await Notification.requestPermission(); localStorage.setItem('nb-notify', p === 'granted' ? '1' : '0'); if (p !== 'granted') toast('Permission denied — allow notifications in browser/site settings'); }
+    renderSettings();
+  });
   $('#exp').onclick = exportData;
   $('#imp').onclick = importData;
   $('#persist') && ($('#persist').onclick = async () => { const ok = await navigator.storage.persist(); toast(ok ? 'Storage protected' : 'Browser declined — install the app to home screen and try again'); renderSettings(); });
@@ -750,17 +1014,22 @@ function editSpace(id) {
   sheet(`<h4>${id ? 'Edit space' : 'New space'}</h4>
     <div class="field"><label>Name</label><input id="spN" value="${esc(s.name)}"></div>
     <div class="field"><label>Color</label><input id="spC" type="color" value="${s.color}" style="height:44px;padding:4px"></div>
+    <div class="field"><label>Sync (when set up)</label><select id="spY">
+      <option value="local" ${s.syncMode !== 'sync' ? 'selected' : ''}>Local only — never leaves this device</option>
+      <option value="sync" ${s.syncMode === 'sync' ? 'selected' : ''}>Sync across my devices</option></select></div>
     <div class="row"><button class="btn grow" id="spSave">Save</button>${id ? `<button class="btn danger" id="spDel" ${count ? 'disabled style="opacity:.4"' : ''}>Delete</button>` : ''}</div>
     ${id && count ? '<div class="muted" style="margin-top:8px">Move or delete its notes before deleting a space.</div>' : ''}`,
   (el, close) => {
     $('#spSave', el).onclick = async () => {
-      s.name = $('#spN', el).value.trim() || 'Untitled'; s.color = $('#spC', el).value;
+      s.name = $('#spN', el).value.trim() || 'Untitled'; s.color = $('#spC', el).value; s.syncMode = $('#spY', el).value;
       await put('spaces', s); const i = S.spaces.findIndex(x => x.id === s.id); i >= 0 ? S.spaces[i] = s : S.spaces.push(s);
       close(); renderSettings();
     };
     $('#spDel', el) && ($('#spDel', el).onclick = async () => {
       if (count || S.spaces.length < 2) return;
-      await del('spaces', s.id); S.spaces = S.spaces.filter(x => x.id !== s.id); if (S.space === s.id) S.space = 'all'; close(); renderSettings();
+      for (const f of S.folders.filter(x => x.spaceId === s.id)) { await del('folders', f.id); await tomb('folder', f.id); }
+      S.folders = S.folders.filter(x => x.spaceId !== s.id);
+      await del('spaces', s.id); await tomb('space', s.id); S.spaces = S.spaces.filter(x => x.id !== s.id); if (S.space === s.id) S.space = 'all'; close(); renderSettings();
     });
   });
 }
@@ -786,7 +1055,7 @@ const blobToB64 = b => new Promise(r => { const f = new FileReader(); f.onload =
 async function exportData() {
   toast('Building backup…');
   const atts = await getAll('attachments');
-  const data = {app: 'notebook', version: APP_VERSION, exported: Date.now(), spaces: S.spaces, notes: S.notes, snippets: S.snippets,
+  const data = {app: 'notebook', version: APP_VERSION, schema: DB_VER, exported: Date.now(), spaces: S.spaces, folders: S.folders, notes: S.notes, snippets: S.snippets, tombstones: await getAll('tombstones'),
     attachments: await Promise.all(atts.map(async a => ({...a, blob: await blobToB64(a.blob)})))};
   const file = new File([JSON.stringify(data)], `notebook-backup-${new Date().toISOString().slice(0, 10)}.json`, {type: 'application/json'});
   if (navigator.canShare?.({files: [file]})) { try { await navigator.share({files: [file], title: 'Notebook backup'}); return; } catch {} }
@@ -798,8 +1067,10 @@ async function importData() {
   if (data.app !== 'notebook') return toast('Not a Notebook backup');
   const mode = await menu(`Import ${data.notes.length} notes`, [{label: 'Merge (keep newer version of each note)', value: 'merge'}, {label: 'Replace everything', value: 'replace', danger: true}, {label: 'Cancel', value: null}]);
   if (!mode) return;
-  if (mode === 'replace') for (const s of ['spaces', 'notes', 'attachments', 'snippets']) await req(tx(s, 'readwrite').clear());
+  if (mode === 'replace') for (const s of ['spaces', 'folders', 'notes', 'attachments', 'snippets', 'tombstones']) await req(tx(s, 'readwrite').clear());
   for (const s of data.spaces) await put('spaces', s);
+  for (const f of data.folders || []) await put('folders', f);
+  for (const t of data.tombstones || []) await put('tombstones', t);
   for (const s of data.snippets) await put('snippets', s);
   for (const n of data.notes) { const cur = mode === 'merge' && await get('notes', n.id); if (!cur || cur.updated < n.updated) await put('notes', n); }
   for (const a of data.attachments) { const blob = await (await fetch(a.blob)).blob(); await put('attachments', {...a, blob}); }
@@ -807,12 +1078,11 @@ async function importData() {
 }
 
 /* ---------- PWA bits ---------- */
-(function manifest() {
-  const icon = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="110" fill="#14161b"/><rect x="130" y="96" width="260" height="320" rx="28" fill="#5b9dff"/><rect x="170" y="160" width="180" height="22" rx="11" fill="#14161b"/><rect x="170" y="216" width="140" height="22" rx="11" fill="#14161b"/><rect x="170" y="272" width="160" height="22" rx="11" fill="#14161b"/></svg>`);
-  const m = {name: 'Notebook', short_name: 'Notebook', start_url: location.pathname, display: 'standalone', background_color: '#14161b', theme_color: '#14161b',
-    icons: [{src: icon, sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable'}]};
-  const l = document.createElement('link'); l.rel = 'manifest'; l.href = 'data:application/manifest+json,' + encodeURIComponent(JSON.stringify(m)); document.head.append(l);
-  const ai = document.createElement('link'); ai.rel = 'apple-touch-icon'; ai.href = icon; document.head.append(ai);
+(function pwa() {
+  const add = (rel, href) => { const l = document.createElement('link'); l.rel = rel; l.href = href; document.head.append(l); };
+  add('manifest', 'manifest.webmanifest');
+  add('apple-touch-icon', 'apple-touch-icon.png');
+  add('icon', 'icon-192.png');
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
 window.addEventListener('pagehide', saveNow);
@@ -822,7 +1092,10 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) saveN
 (async () => {
   db = await openDB();
   await loadAll();
+  const view = new URLSearchParams(location.search).get('view'); // home-screen shortcut
+  if (view === 'upcoming') { S.space = 'upcoming'; history.replaceState(null, '', location.pathname + '#/'); }
   route();
+  checkDue();
 })();
 </script>
 </body>
