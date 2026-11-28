@@ -1,0 +1,829 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#14161b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Notebook</title>
+<style>
+:root{
+  --bg:#14161b; --panel:#1c1f26; --panel2:#242832; --line:#2f3440;
+  --text:#e7e9ee; --muted:#8b92a3; --accent:#5b9dff; --danger:#ff6b6b; --ok:#4fd18b;
+  --radius:12px; --tap:44px;
+  --font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  --mono:ui-monospace,"Cascadia Code",Consolas,monospace;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 var(--font);height:100%}
+button,input,textarea,select{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer}
+input,textarea,select{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px;outline:none;width:100%}
+input:focus,textarea:focus,select:focus{border-color:var(--accent)}
+.hidden{display:none!important}
+#app{max-width:860px;margin:0 auto;min-height:100%;padding-bottom:120px}
+
+/* top bar */
+.top{position:sticky;top:0;z-index:20;background:var(--bg);padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;border-bottom:1px solid var(--line)}
+.row{display:flex;align-items:center;gap:8px}
+.grow{flex:1;min-width:0}
+.title{font-size:20px;font-weight:700}
+.icon-btn{width:var(--tap);height:var(--tap);border-radius:10px;display:grid;place-items:center;font-size:20px;color:var(--text)}
+.icon-btn:active{background:var(--panel2)}
+.chips{display:flex;gap:6px;overflow-x:auto;padding:8px 0 2px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;padding:7px 14px;border-radius:999px;background:var(--panel);border:1px solid var(--line);font-size:14px;white-space:nowrap}
+.chip.on{background:var(--c,var(--accent));border-color:var(--c,var(--accent));color:#0b0d12;font-weight:600}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--c);margin-right:6px;vertical-align:middle}
+
+/* list */
+.list{padding:10px 12px;display:grid;gap:10px}
+.card{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--c,var(--line));border-radius:var(--radius);padding:12px;display:flex;gap:10px;cursor:pointer}
+.card:active{background:var(--panel2)}
+.card h3{margin:0 0 4px;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card p{margin:0;color:var(--muted);font-size:14px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.card .thumb{width:56px;height:56px;border-radius:8px;object-fit:cover;flex:none;background:var(--panel2)}
+.meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;font-size:12px;color:var(--muted);align-items:center}
+.tag{background:var(--panel2);border-radius:6px;padding:2px 7px;font-size:12px;color:var(--muted)}
+.empty{text-align:center;color:var(--muted);padding:60px 20px}
+.section-h{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:8px 2px 0}
+mark{background:#ffd54a55;color:inherit;border-radius:3px}
+
+.fab{position:fixed;right:max(18px,calc(50% - 412px));bottom:calc(env(safe-area-inset-bottom) + 18px);width:58px;height:58px;border-radius:50%;background:var(--accent);color:#0b0d12;font-size:30px;font-weight:300;box-shadow:0 6px 20px #0008;z-index:30}
+
+/* editor */
+.ed{padding:10px 12px}
+.ed-title{font-size:22px;font-weight:700;background:none;border:0;padding:6px 2px}
+.ed-meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0 12px}
+.ed-meta select{width:auto;padding:6px 8px;font-size:14px}
+.tagbox{display:flex;flex-wrap:wrap;gap:6px;align-items:center;flex:1;min-width:160px}
+.tagbox input{flex:1;min-width:90px;padding:6px 8px;font-size:14px;width:auto}
+.tag.x{color:var(--text);cursor:pointer}
+.tag.x::after{content:" ×";color:var(--muted)}
+.block{position:relative;margin:0 0 10px;padding-right:36px}
+.block .bmenu{position:absolute;right:0;top:2px;width:32px;height:32px;border-radius:8px;color:var(--muted);font-size:18px}
+.block textarea{resize:none;overflow:hidden;min-height:44px;background:transparent;border-color:transparent;padding:8px 6px}
+.block textarea:focus{background:var(--panel)}
+.block.b-heading input{font-size:19px;font-weight:700;background:transparent;border-color:transparent;padding:6px}
+.block.b-code textarea{font-family:var(--mono);font-size:13px;background:var(--panel);border-color:var(--line);white-space:pre;overflow-x:auto}
+.block hr{border:0;border-top:1px solid var(--line);margin:14px 0}
+.ck{display:flex;align-items:center;gap:8px;margin:2px 0}
+.ck input[type=checkbox]{width:22px;height:22px;flex:none;accent-color:var(--accent)}
+.ck input[type=text]{background:transparent;border-color:transparent;padding:6px}
+.ck.done input[type=text]{text-decoration:line-through;color:var(--muted)}
+.mini{font-size:13px;color:var(--accent);padding:6px 4px}
+.tbl-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;min-width:100%}
+td{border:1px solid var(--line);padding:0;min-width:110px}
+td input{border:0;border-radius:0;background:transparent;padding:8px;font-size:14px}
+tr:first-child td input{font-weight:700;background:var(--panel)}
+.img-block img{max-width:100%;border-radius:8px;display:block;cursor:zoom-in}
+.img-block input{margin-top:6px;font-size:14px;padding:6px 8px;background:transparent;border-color:transparent;color:var(--muted)}
+.file-block{display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px}
+.file-block .ic{font-size:26px}
+.addbar{display:flex;gap:6px;overflow-x:auto;padding:8px 0;scrollbar-width:none}
+.addbar button{flex:none;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:14px}
+
+/* suggestion bar */
+#suggest{position:fixed;left:0;right:0;bottom:0;z-index:50;background:var(--panel);border-top:1px solid var(--line);padding:6px 8px calc(env(safe-area-inset-bottom) + 6px);display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+#suggest button{flex:none;background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:14px}
+#suggest button.snip{border-color:var(--accent);color:var(--accent)}
+
+/* sheets / modal */
+.sheet-bg{position:fixed;inset:0;background:#0009;z-index:60;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--panel);width:100%;max-width:560px;border-radius:16px 16px 0 0;padding:16px 16px calc(env(safe-area-inset-bottom) + 16px);max-height:85vh;overflow:auto}
+.sheet h4{margin:0 0 12px}
+.sheet .opt{display:block;width:100%;text-align:left;padding:12px;border-radius:10px;font-size:16px}
+.sheet .opt:active{background:var(--panel2)}
+.sheet .opt.danger{color:var(--danger)}
+.btn{background:var(--accent);color:#0b0d12;font-weight:600;border-radius:10px;padding:10px 16px}
+.btn.ghost{background:var(--panel2);color:var(--text)}
+.btn.danger{background:var(--danger)}
+.field{margin-bottom:10px}
+.field label{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
+.viewer{position:fixed;inset:0;background:#000e;z-index:70;display:grid;place-items:center}
+.viewer img{max-width:100vw;max-height:100vh;object-fit:contain}
+.toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);padding:10px 16px;border-radius:10px;z-index:80;font-size:14px}
+.settings{padding:12px;display:grid;gap:14px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px}
+.box h3{margin:0 0 10px;font-size:16px}
+.li{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+.li:last-child{border-bottom:0}
+.muted{color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="suggest" class="hidden"></div>
+<input type="file" id="filePick" class="hidden">
+
+<script>
+'use strict';
+/* =========================================================
+   Notebook v0.1 — single-file PWA
+   Stores: spaces, notes (blocks inline), attachments, snippets
+   ========================================================= */
+const APP_VERSION = '0.1.0';
+const DB_NAME = 'notebook-db', DB_VER = 1;
+const $ = (s, r = document) => r.querySelector(s);
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtDate = t => { const d = new Date(t), n = new Date();
+  return d.toDateString() === n.toDateString() ? d.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'})
+    : d.toLocaleDateString([], {month:'short', day:'numeric', year: d.getFullYear() === n.getFullYear() ? undefined : 'numeric'}); };
+const fmtSize = b => b < 1024 ? b + ' B' : b < 1048576 ? (b/1024).toFixed(0) + ' KB' : (b/1048576).toFixed(1) + ' MB';
+
+/* ---------- IndexedDB ---------- */
+let db;
+function openDB() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open(DB_NAME, DB_VER);
+    r.onupgradeneeded = () => {
+      const d = r.result;
+      d.createObjectStore('spaces', {keyPath: 'id'});
+      const n = d.createObjectStore('notes', {keyPath: 'id'});
+      n.createIndex('spaceId', 'spaceId');
+      const a = d.createObjectStore('attachments', {keyPath: 'id'});
+      a.createIndex('noteId', 'noteId');
+      d.createObjectStore('snippets', {keyPath: 'id'});
+    };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+const tx = (store, mode = 'readonly') => db.transaction(store, mode).objectStore(store);
+const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+const getAll = s => req(tx(s).getAll());
+const get = (s, k) => req(tx(s).get(k));
+const put = (s, v) => req(tx(s, 'readwrite').put(v));
+const del = (s, k) => req(tx(s, 'readwrite').delete(k));
+
+/* ---------- State ---------- */
+const S = { spaces: [], notes: [], snippets: [], terms: new Map(), space: 'all', urlCache: new Map() };
+
+const DEFAULT_SPACES = [
+  {id: 'work', name: 'Work', color: '#5b9dff', order: 0, syncMode: 'local'},
+  {id: 'home', name: 'Home', color: '#4fd18b', order: 1, syncMode: 'local'},
+  {id: 'projects', name: 'Projects', color: '#c58bff', order: 2, syncMode: 'local'},
+];
+const DEFAULT_SNIPPETS = [
+  {id: uid(), trigger: ';inv', spaceId: 'work', text: 'Invoice #: \nVendor: \nAmount: $\nPO: \nIssue: '},
+  {id: uid(), trigger: ';mtg', spaceId: null, text: 'Meeting — \nAttendees: \nNotes:\n- \nAction items:\n- '},
+  {id: uid(), trigger: ';chg', spaceId: 'projects', text: 'Change request\nProject: \nScreen/form: \nElement: \nCurrent: \nProposed: \nWhy: '},
+  {id: uid(), trigger: ';date', spaceId: null, text: '{{date}}'},
+];
+
+async function loadAll() {
+  S.spaces = (await getAll('spaces')).sort((a, b) => a.order - b.order);
+  if (!S.spaces.length) { for (const s of DEFAULT_SPACES) await put('spaces', s); S.spaces = [...DEFAULT_SPACES]; }
+  S.notes = await getAll('notes');
+  S.snippets = await getAll('snippets');
+  if (!S.snippets.length && !localStorage.getItem('nb-seeded')) {
+    for (const s of DEFAULT_SNIPPETS) await put('snippets', s);
+    S.snippets = [...DEFAULT_SNIPPETS]; localStorage.setItem('nb-seeded', '1');
+  }
+  try { S.space = localStorage.getItem('nb-space') || 'all'; } catch {}
+  rebuildTerms();
+}
+const spaceById = id => S.spaces.find(s => s.id === id) || {name: '—', color: '#666'};
+
+/* ---------- Text extraction / terms ---------- */
+function noteText(n) {
+  const parts = [n.title || ''];
+  for (const b of n.blocks || []) {
+    if (b.type === 'text' || b.type === 'heading' || b.type === 'code') parts.push(b.content || '');
+    else if (b.type === 'checklist') parts.push((b.items || []).map(i => i.text).join('\n'));
+    else if (b.type === 'table') parts.push((b.rows || []).map(r => r.join(' ')).join('\n'));
+    else if (b.type === 'image') parts.push(b.caption || '');
+    else if (b.type === 'file') parts.push(b.name || '');
+  }
+  return parts.join('\n');
+}
+const STOP = new Set('about above after again against also among another because been before being below between both could does doing down during each from further have having here into itself just more most much must need only other over same should some such than that their theirs them then there these they this those through under until very what when where which while will with would your yours yourself'.split(' '));
+function extractTerms(text) {
+  const out = [];
+  // capitalized multi-word phrases (e.g. "Acme Supply Co")
+  for (const m of text.matchAll(/\b([A-Z][\w&'.-]+(?:\s+[A-Z][\w&'.-]+){1,3})\b/g)) out.push(m[1]);
+  // codes like PO12345, INV-2201, ZFI_REPORT
+  for (const m of text.matchAll(/\b([A-Z]{2,}[-_]?\d[\w-]*|[A-Z]+_[A-Z_]+)\b/g)) out.push(m[1]);
+  // regular words 4+ chars
+  for (const m of text.matchAll(/\b[\p{L}][\p{L}\d'-]{3,}\b/gu)) { const w = m[0]; if (!STOP.has(w.toLowerCase())) out.push(w); }
+  return out;
+}
+function rebuildTerms() {
+  const t = new Map();
+  const add = (term, spaceId, when, weight = 1) => {
+    const k = term.toLowerCase();
+    let e = t.get(k);
+    if (!e) { e = {term, count: 0, last: 0, spaces: {}}; t.set(k, e); }
+    e.count += weight; e.last = Math.max(e.last, when);
+    e.spaces[spaceId] = (e.spaces[spaceId] || 0) + weight;
+    if (/[A-Z]/.test(term) && !/[A-Z]/.test(e.term)) e.term = term; // prefer capitalized form
+  };
+  for (const n of S.notes) {
+    for (const w of extractTerms(noteText(n))) add(w, n.spaceId, n.updated);
+    for (const tg of n.tags || []) add(tg, n.spaceId, n.updated, 3);
+  }
+  S.terms = t;
+}
+function suggestTerms(prefix, spaceId, limit = 8) {
+  const p = prefix.toLowerCase(), now = Date.now(), res = [];
+  for (const [k, e] of S.terms) {
+    if (k.length <= p.length || !k.startsWith(p)) continue;
+    const ageDays = (now - e.last) / 864e5;
+    const score = (e.count + (e.spaces[spaceId] || 0) * 2) / (1 + ageDays / 14);
+    res.push({term: e.term, score});
+  }
+  return res.sort((a, b) => b.score - a.score).slice(0, limit).map(r => r.term);
+}
+
+/* ---------- Search ---------- */
+function lev1(a, b) { // true if edit distance <= 1
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0, e = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++e > 1) return false;
+    if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; }
+  }
+  return e + (a.length - i) + (b.length - j) <= 1;
+}
+function search(q, f = {}) {
+  const toks = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const out = [];
+  for (const n of S.notes) {
+    if (f.space && f.space !== 'all' && n.spaceId !== f.space) continue;
+    if (f.type && !(n.blocks || []).some(b => b.type === f.type)) continue;
+    if (f.tag && !(n.tags || []).includes(f.tag)) continue;
+    const title = (n.title || '').toLowerCase();
+    const body = noteText(n).toLowerCase();
+    const tags = (n.tags || []).join(' ').toLowerCase();
+    const words = body.split(/[^\p{L}\d]+/u);
+    let score = 0, ok = true, hit = null;
+    for (const t of toks) {
+      let s = 0;
+      if (title.includes(t)) s += 10;
+      if (tags.includes(t)) s += 6;
+      if (body.includes(t)) { s += 3; hit ??= t; }
+      else if (t.length >= 4) { const fw = words.find(w => w.length >= 3 && lev1(t, w)); if (fw) { s += 1; hit ??= fw; } }
+      if (!s) { ok = false; break; }
+      score += s;
+    }
+    if (!ok) continue;
+    if (!toks.length) score = 0;
+    score += n.pinned ? 0.5 : 0;
+    out.push({n, score, hit});
+  }
+  return out.sort((a, b) => b.score - a.score || b.n.updated - a.n.updated);
+}
+function excerpt(n, hit) {
+  const txt = noteText(n).replace(/\s+/g, ' ').trim();
+  const body = txt.slice((n.title || '').length).trim() || txt;
+  if (!hit) return esc(body.slice(0, 140));
+  const i = body.toLowerCase().indexOf(hit);
+  if (i < 0) return esc(body.slice(0, 140));
+  const s = Math.max(0, i - 40);
+  const seg = body.slice(s, s + 160);
+  const re = new RegExp('(' + hit.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'ig');
+  return (s ? '…' : '') + esc(seg).replace(re, '<mark>$1</mark>');
+}
+
+/* ---------- Attachments ---------- */
+async function attURL(id) {
+  if (S.urlCache.has(id)) return S.urlCache.get(id);
+  const a = await get('attachments', id);
+  if (!a) return '';
+  const u = URL.createObjectURL(a.blob);
+  S.urlCache.set(id, u); return u;
+}
+async function saveAttachment(file, noteId) {
+  const a = {id: uid(), noteId, blob: file, mime: file.type || 'application/octet-stream', name: file.name || 'file', size: file.size, created: Date.now()};
+  await put('attachments', a); return a;
+}
+function pickFile(accept) {
+  return new Promise(res => {
+    const inp = $('#filePick'); inp.value = ''; inp.accept = accept || ''; inp.multiple = true;
+    inp.onchange = () => res([...inp.files]); inp.click();
+  });
+}
+
+/* ---------- UI helpers ---------- */
+function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.append(t); setTimeout(() => t.remove(), 1800); }
+function sheet(html, onMount) {
+  const bg = document.createElement('div'); bg.className = 'sheet-bg';
+  bg.innerHTML = `<div class="sheet">${html}</div>`;
+  bg.addEventListener('click', e => { if (e.target === bg) bg.remove(); });
+  document.body.append(bg); onMount && onMount(bg.firstChild, () => bg.remove());
+  return () => bg.remove();
+}
+function menu(title, opts) {
+  return new Promise(res => {
+    const close = sheet(`<h4>${esc(title)}</h4>` + opts.map((o, i) => `<button class="opt ${o.danger ? 'danger' : ''}" data-i="${i}">${o.label}</button>`).join(''),
+      el => el.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) { close(); res(opts[+b.dataset.i].value); } }));
+  });
+}
+function confirmBox(msg) { return menu(msg, [{label: 'Yes, delete', value: true, danger: true}, {label: 'Cancel', value: false}]); }
+function viewImage(src) { const v = document.createElement('div'); v.className = 'viewer'; v.innerHTML = `<img src="${src}">`; v.onclick = () => v.remove(); document.body.append(v); }
+
+/* ---------- Routing ---------- */
+function go(hash) { if (location.hash !== hash) location.hash = hash; else route(); }
+window.addEventListener('hashchange', route);
+async function route() {
+  hideSuggest();
+  const h = location.hash.slice(1) || '/';
+  if (h.startsWith('/note/')) return renderEditor(h.slice(6));
+  if (h === '/search') return renderSearch();
+  if (h === '/settings') return renderSettings();
+  renderList();
+}
+
+/* ---------- List view ---------- */
+function spaceChips(active, includeAll = true) {
+  return (includeAll ? `<button class="chip ${active === 'all' ? 'on' : ''}" data-space="all">All</button>` : '') +
+    S.spaces.map(s => `<button class="chip ${active === s.id ? 'on' : ''}" style="--c:${s.color}" data-space="${s.id}">${active === s.id ? '' : `<span class="dot" style="--c:${s.color}"></span>`}${esc(s.name)}</button>`).join('');
+}
+async function cardHTML(n, ex) {
+  const sp = spaceById(n.spaceId);
+  const img = (n.blocks || []).find(b => b.type === 'image');
+  const thumb = img ? `<img class="thumb" src="${await attURL(img.attId)}" alt="">` : '';
+  const counts = [];
+  const ck = (n.blocks || []).filter(b => b.type === 'checklist').flatMap(b => b.items || []);
+  if (ck.length) counts.push(`☑ ${ck.filter(i => i.done).length}/${ck.length}`);
+  const files = (n.blocks || []).filter(b => b.type === 'file').length;
+  if (files) counts.push(`📎 ${files}`);
+  return `<div class="card" style="--c:${sp.color}" data-id="${n.id}">
+    <div class="grow"><h3>${n.pinned ? '📌 ' : ''}${esc(n.title || 'Untitled')}</h3>
+    <p>${ex ?? excerpt(n)}</p>
+    <div class="meta"><span>${fmtDate(n.updated)}</span>${S.space === 'all' ? `<span><span class="dot" style="--c:${sp.color}"></span>${esc(sp.name)}</span>` : ''}${counts.map(c => `<span>${c}</span>`).join('')}${(n.tags || []).map(t => `<span class="tag">#${esc(t)}</span>`).join('')}</div></div>${thumb}</div>`;
+}
+async function renderList() {
+  const notes = S.notes.filter(n => S.space === 'all' || n.spaceId === S.space)
+    .sort((a, b) => (b.pinned - a.pinned) || b.updated - a.updated);
+  const pinned = notes.filter(n => n.pinned), rest = notes.filter(n => !n.pinned);
+  let body = '';
+  if (pinned.length) body += `<div class="section-h">Pinned</div>` + (await Promise.all(pinned.map(n => cardHTML(n)))).join('');
+  if (rest.length) body += (pinned.length ? `<div class="section-h">Notes</div>` : '') + (await Promise.all(rest.map(n => cardHTML(n)))).join('');
+  $('#app').innerHTML = `
+  <div class="top"><div class="row"><div class="title grow">Notebook</div>
+    <button class="icon-btn" id="bSearch" aria-label="Search">🔍</button>
+    <button class="icon-btn" id="bSettings" aria-label="Settings">⚙️</button></div>
+    <div class="chips" id="spaceChips">${spaceChips(S.space)}</div></div>
+  <div class="list">${body || `<div class="empty">No notes here yet.<br>Tap + to start one.</div>`}</div>
+  <button class="fab" id="fab" aria-label="New note">+</button>`;
+  $('#bSearch').onclick = () => go('#/search');
+  $('#bSettings').onclick = () => go('#/settings');
+  $('#spaceChips').onclick = e => { const c = e.target.closest('[data-space]'); if (!c) return; S.space = c.dataset.space; localStorage.setItem('nb-space', S.space); renderList(); };
+  $('.list').onclick = e => { const c = e.target.closest('.card'); if (c) go('#/note/' + c.dataset.id); };
+  $('#fab').onclick = newNote;
+}
+async function newNote() {
+  const spaceId = S.space === 'all' ? S.spaces[0].id : S.space;
+  const n = {id: uid(), spaceId, title: '', tags: [], pinned: false, created: Date.now(), updated: Date.now(), blocks: [{id: uid(), type: 'text', content: ''}]};
+  await put('notes', n); S.notes.push(n);
+  go('#/note/' + n.id);
+  setTimeout(() => $('.ed-title')?.focus(), 50);
+}
+
+/* ---------- Search view ---------- */
+const SF = {q: '', space: 'all', type: '', tag: ''};
+function renderSearch() {
+  const allTags = [...new Set(S.notes.flatMap(n => n.tags || []))].sort();
+  $('#app').innerHTML = `
+  <div class="top"><div class="row"><button class="icon-btn" id="bBack">←</button>
+    <input id="q" class="grow" placeholder="Search all notes…" value="${esc(SF.q)}" autocomplete="off" enterkeyhint="search"></div>
+    <div class="chips" id="sSpace">${spaceChips(SF.space)}</div>
+    <div class="row" style="padding-top:6px">
+      <select id="sType" class="grow"><option value="">Any content</option>${['checklist','table','image','file','code'].map(t => `<option ${SF.type === t ? 'selected' : ''} value="${t}">Has ${t === 'file' ? 'attachment' : t}</option>`).join('')}</select>
+      <select id="sTag" class="grow"><option value="">Any tag</option>${allTags.map(t => `<option ${SF.tag === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+    </div></div>
+  <div class="list" id="results"></div>`;
+  const run = async () => {
+    SF.q = $('#q').value;
+    const r = (SF.q.trim() || SF.type || SF.tag || SF.space !== 'all') ? search(SF.q, SF) : [];
+    $('#results').innerHTML = r.length ? (await Promise.all(r.map(x => cardHTML(x.n, excerpt(x.n, x.hit))))).join('')
+      : `<div class="empty">${SF.q.trim() ? 'No matches.' : 'Type to search titles, text, tables, checklists, captions and tags.'}</div>`;
+  };
+  $('#q').oninput = run;
+  $('#bBack').onclick = () => go('#/');
+  $('#sSpace').onclick = e => { const c = e.target.closest('[data-space]'); if (!c) return; SF.space = c.dataset.space; $('#sSpace').innerHTML = spaceChips(SF.space); run(); };
+  $('#sType').onchange = e => { SF.type = e.target.value; run(); };
+  $('#sTag').onchange = e => { SF.tag = e.target.value; run(); };
+  $('#results').onclick = e => { const c = e.target.closest('.card'); if (c) go('#/note/' + c.dataset.id); };
+  $('#q').focus(); run();
+}
+
+/* ---------- Editor ---------- */
+let N = null, saveTimer = null;
+function touch() { N.updated = Date.now(); clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 500); }
+async function saveNow() { clearTimeout(saveTimer); if (!N) return; await put('notes', N); rebuildTerms(); }
+
+const BLOCK_TYPES = [
+  {type: 'text', label: '¶ Text'}, {type: 'heading', label: 'H Heading'}, {type: 'checklist', label: '☑ Checklist'},
+  {type: 'table', label: '▦ Table'}, {type: 'image', label: '🖼 Image'}, {type: 'file', label: '📎 File'},
+  {type: 'code', label: '</> Code'}, {type: 'divider', label: '— Divider'},
+];
+function newBlock(type) {
+  const b = {id: uid(), type};
+  if (type === 'text' || type === 'heading' || type === 'code') b.content = '';
+  if (type === 'checklist') b.items = [{text: '', done: false}];
+  if (type === 'table') b.rows = [['Column 1', 'Column 2', 'Column 3'], ['', '', ''], ['', '', '']];
+  return b;
+}
+
+async function renderEditor(id) {
+  if (N && N.id !== id) await saveNow();
+  N = S.notes.find(n => n.id === id);
+  if (!N) { go('#/'); return; }
+  const sp = spaceById(N.spaceId);
+  $('#app').innerHTML = `
+  <div class="top" style="border-bottom-color:${sp.color}"><div class="row">
+    <button class="icon-btn" id="bBack">←</button>
+    <div class="grow muted">${N.created ? 'Created ' + fmtDate(N.created) : ''}</div>
+    <button class="icon-btn" id="bPin" title="Pin">${N.pinned ? '📌' : '📍'}</button>
+    <button class="icon-btn" id="bMore">⋯</button></div></div>
+  <div class="ed">
+    <input class="ed-title" placeholder="Title" value="${esc(N.title)}" data-predict enterkeyhint="next">
+    <div class="ed-meta">
+      <select id="spaceSel">${S.spaces.map(s => `<option value="${s.id}" ${s.id === N.spaceId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+      <div class="tagbox" id="tagbox"></div>
+    </div>
+    <div id="blocks"></div>
+    <div class="addbar" id="addbar">${BLOCK_TYPES.map(t => `<button data-add="${t.type}">${t.label}</button>`).join('')}</div>
+  </div>`;
+  $('#bBack').onclick = async () => { await saveNow(); go('#/'); };
+  $('#bPin').onclick = () => { N.pinned = !N.pinned; $('#bPin').textContent = N.pinned ? '📌' : '📍'; touch(); };
+  $('#bMore').onclick = noteMenu;
+  const t = $('.ed-title');
+  t.oninput = () => { N.title = t.value; touch(); };
+  t.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('#blocks textarea, #blocks input')?.focus(); } };
+  $('#spaceSel').onchange = e => { N.spaceId = e.target.value; touch(); renderEditor(N.id); };
+  renderTags();
+  $('#addbar').onclick = e => { const b = e.target.closest('[data-add]'); if (b) addBlock(b.dataset.add); };
+  await renderBlocks();
+}
+function renderTags() {
+  const box = $('#tagbox');
+  box.innerHTML = (N.tags || []).map((t, i) => `<span class="tag x" data-i="${i}">#${esc(t)}</span>`).join('') +
+    `<input id="tagIn" placeholder="+ tag" data-predict="tag" autocapitalize="off" enterkeyhint="done">`;
+  box.onclick = e => { const x = e.target.closest('[data-i]'); if (x) { N.tags.splice(+x.dataset.i, 1); touch(); renderTags(); } };
+  const inp = $('#tagIn');
+  const commit = () => { const v = inp.value.trim().replace(/^#/, '').replace(/,$/, ''); if (v && !N.tags.includes(v)) { N.tags.push(v); touch(); } renderTags(); $('#tagIn').focus(); };
+  inp.onkeydown = e => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); if (inp.value.trim()) commit(); } };
+  inp.onblur = () => setTimeout(() => { if (inp.isConnected && inp.value.trim()) commit(); }, 150);
+}
+async function addBlock(type, at) {
+  const idx = at ?? N.blocks.length;
+  if (type === 'image' || type === 'file') {
+    const files = await pickFile(type === 'image' ? 'image/*' : '');
+    if (!files.length) return;
+    let i = idx;
+    for (const f of files) {
+      const a = await saveAttachment(f, N.id);
+      const isImg = f.type.startsWith('image/');
+      N.blocks.splice(i++, 0, isImg && type === 'image' ? {id: uid(), type: 'image', attId: a.id, caption: ''} : {id: uid(), type: 'file', attId: a.id, name: a.name, size: a.size, mime: a.mime});
+    }
+  } else {
+    N.blocks.splice(idx, 0, newBlock(type));
+  }
+  touch(); await renderBlocks();
+  const el = $(`#blocks .block:nth-child(${idx + 1})`);
+  el?.querySelector('textarea, input[type=text], input:not([type])')?.focus();
+  el?.scrollIntoView({block: 'center', behavior: 'smooth'});
+}
+function autoGrow(ta) { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; }
+
+async function renderBlocks() {
+  const wrap = $('#blocks');
+  const html = await Promise.all(N.blocks.map(async (b, i) => {
+    let inner = '';
+    switch (b.type) {
+      case 'text': inner = `<textarea data-k="content" data-predict rows="1" placeholder="Write…">${esc(b.content)}</textarea>`; break;
+      case 'heading': inner = `<input type="text" data-k="content" data-predict placeholder="Heading" value="${esc(b.content)}">`; break;
+      case 'code': inner = `<textarea data-k="content" rows="3" spellcheck="false" autocapitalize="off" placeholder="Code / change spec…">${esc(b.content)}</textarea>`; break;
+      case 'divider': inner = `<hr>`; break;
+      case 'checklist':
+        inner = (b.items || []).map((it, j) => `<div class="ck ${it.done ? 'done' : ''}"><input type="checkbox" data-ck="${j}" ${it.done ? 'checked' : ''}><input type="text" data-ci="${j}" data-predict value="${esc(it.text)}" placeholder="Item" enterkeyhint="next"></div>`).join('') +
+          `<button class="mini" data-act="ckadd">+ item</button>`;
+        break;
+      case 'table':
+        inner = `<div class="tbl-wrap"><table>${(b.rows || []).map((r, ri) => `<tr>${r.map((c, ci) => `<td><input type="text" data-r="${ri}" data-c="${ci}" data-predict value="${esc(c)}"></td>`).join('')}</tr>`).join('')}</table></div>
+          <button class="mini" data-act="addrow">+ row</button><button class="mini" data-act="addcol">+ column</button><button class="mini" data-act="delrow">− row</button><button class="mini" data-act="delcol">− column</button>`;
+        break;
+      case 'image':
+        inner = `<div class="img-block"><img src="${await attURL(b.attId)}" data-act="view" alt=""><input type="text" data-k="caption" data-predict placeholder="Caption…" value="${esc(b.caption)}"></div>`; break;
+      case 'file':
+        inner = `<div class="file-block"><span class="ic">📄</span><div class="grow"><div>${esc(b.name)}</div><div class="muted">${fmtSize(b.size || 0)}</div></div><button class="btn ghost" data-act="open">Open</button></div>`; break;
+    }
+    return `<div class="block b-${b.type}" data-i="${i}">${inner}<button class="bmenu" data-act="menu">⋮</button></div>`;
+  }));
+  wrap.innerHTML = html.join('');
+  wrap.querySelectorAll('textarea').forEach(autoGrow);
+  wireBlocks(wrap);
+}
+
+function wireBlocks(wrap) {
+  wrap.oninput = e => {
+    const el = e.target, bEl = el.closest('.block'); if (!bEl) return;
+    const b = N.blocks[+bEl.dataset.i];
+    if (el.dataset.k) b[el.dataset.k] = el.value;
+    else if (el.dataset.ci != null) b.items[+el.dataset.ci].text = el.value;
+    else if (el.dataset.r != null) b.rows[+el.dataset.r][+el.dataset.c] = el.value;
+    if (el.tagName === 'TEXTAREA') autoGrow(el);
+    touch();
+  };
+  wrap.onchange = e => {
+    const el = e.target; if (el.dataset.ck == null) return;
+    const b = N.blocks[+el.closest('.block').dataset.i];
+    b.items[+el.dataset.ck].done = el.checked;
+    el.parentElement.classList.toggle('done', el.checked); touch();
+  };
+  wrap.onkeydown = e => {
+    const el = e.target;
+    if (el.dataset.ci == null) return;
+    const bEl = el.closest('.block'), b = N.blocks[+bEl.dataset.i], j = +el.dataset.ci;
+    if (e.key === 'Enter') {
+      e.preventDefault(); b.items.splice(j + 1, 0, {text: '', done: false}); touch();
+      renderBlocks().then(() => $(`#blocks .block[data-i="${bEl.dataset.i}"] [data-ci="${j + 1}"]`)?.focus());
+    } else if (e.key === 'Backspace' && !el.value && b.items.length > 1) {
+      e.preventDefault(); b.items.splice(j, 1); touch();
+      renderBlocks().then(() => $(`#blocks .block[data-i="${bEl.dataset.i}"] [data-ci="${Math.max(0, j - 1)}"]`)?.focus());
+    }
+  };
+  wrap.onclick = async e => {
+    const a = e.target.closest('[data-act]'); if (!a) return;
+    const i = +a.closest('.block').dataset.i, b = N.blocks[i];
+    switch (a.dataset.act) {
+      case 'menu': return blockMenu(i);
+      case 'ckadd': b.items.push({text: '', done: false}); break;
+      case 'addrow': b.rows.push(b.rows[0].map(() => '')); break;
+      case 'addcol': b.rows.forEach((r, ri) => r.push(ri ? '' : 'Column ' + (r.length + 1))); break;
+      case 'delrow': if (b.rows.length > 1) b.rows.pop(); break;
+      case 'delcol': if (b.rows[0].length > 1) b.rows.forEach(r => r.pop()); break;
+      case 'view': return viewImage(a.src);
+      case 'open': { const u = await attURL(b.attId); const l = document.createElement('a'); l.href = u; l.download = b.name; l.target = '_blank'; l.click(); return; }
+    }
+    touch(); renderBlocks();
+  };
+}
+async function blockMenu(i) {
+  const b = N.blocks[i];
+  const opts = [];
+  if (i > 0) opts.push({label: '↑ Move up', value: 'up'});
+  if (i < N.blocks.length - 1) opts.push({label: '↓ Move down', value: 'down'});
+  opts.push({label: '＋ Insert block below', value: 'insert'});
+  if (b.type === 'table') opts.push({label: '⧉ Copy table as CSV', value: 'csv'});
+  if (b.type === 'image') opts.push({label: '⬇ Save image', value: 'save'});
+  opts.push({label: '🗑 Delete block', value: 'del', danger: true});
+  const v = await menu('Block', opts);
+  if (!v) return;
+  if (v === 'up' || v === 'down') { const j = v === 'up' ? i - 1 : i + 1; [N.blocks[i], N.blocks[j]] = [N.blocks[j], N.blocks[i]]; }
+  if (v === 'insert') { const t = await menu('Insert', BLOCK_TYPES.map(t => ({label: t.label, value: t.type}))); if (t) return addBlock(t, i + 1); return; }
+  if (v === 'csv') { const csv = b.rows.map(r => r.map(c => /[",\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c).join(',')).join('\n'); await navigator.clipboard?.writeText(csv); toast('Copied CSV'); return; }
+  if (v === 'save') { const l = document.createElement('a'); l.href = await attURL(b.attId); l.download = 'image'; l.click(); return; }
+  if (v === 'del') {
+    if (b.attId && !N.blocks.some((x, k) => k !== i && x.attId === b.attId)) { await del('attachments', b.attId); S.urlCache.delete(b.attId); }
+    N.blocks.splice(i, 1);
+    if (!N.blocks.length) N.blocks.push(newBlock('text'));
+  }
+  touch(); renderBlocks();
+}
+async function noteMenu() {
+  const v = await menu(N.title || 'Untitled', [
+    {label: '⧉ Duplicate note', value: 'dup'},
+    {label: '⇪ Share / copy as text', value: 'share'},
+    {label: '🗑 Delete note', value: 'del', danger: true},
+  ]);
+  if (v === 'dup') {
+    await saveNow();
+    const c = JSON.parse(JSON.stringify(N)); c.id = uid(); c.title = (c.title || 'Untitled') + ' (copy)'; c.created = c.updated = Date.now();
+    c.blocks.forEach(b => b.id = uid());
+    await put('notes', c); S.notes.push(c); go('#/note/' + c.id); toast('Duplicated');
+  }
+  if (v === 'share') {
+    const txt = noteAsText(N);
+    if (navigator.share) { try { await navigator.share({title: N.title, text: txt}); } catch {} }
+    else { await navigator.clipboard?.writeText(txt); toast('Copied to clipboard'); }
+  }
+  if (v === 'del' && await confirmBox('Delete this note?')) {
+    const atts = await req(tx('attachments').index('noteId').getAllKeys(N.id));
+    for (const k of atts) await del('attachments', k);
+    await del('notes', N.id); S.notes = S.notes.filter(n => n.id !== N.id); N = null; rebuildTerms(); go('#/');
+  }
+}
+function noteAsText(n) {
+  const out = [n.title ? '# ' + n.title : ''];
+  if (n.tags?.length) out.push(n.tags.map(t => '#' + t).join(' '));
+  for (const b of n.blocks) {
+    if (b.type === 'text') out.push(b.content);
+    if (b.type === 'heading') out.push('## ' + b.content);
+    if (b.type === 'code') out.push('```\n' + b.content + '\n```');
+    if (b.type === 'divider') out.push('---');
+    if (b.type === 'checklist') out.push(b.items.map(i => `- [${i.done ? 'x' : ' '}] ${i.text}`).join('\n'));
+    if (b.type === 'table') out.push(b.rows.map((r, i) => '| ' + r.join(' | ') + ' |' + (i === 0 ? '\n|' + r.map(() => ' --- |').join('') : '')).join('\n'));
+    if (b.type === 'image') out.push(`[image${b.caption ? ': ' + b.caption : ''}]`);
+    if (b.type === 'file') out.push(`[attachment: ${b.name}]`);
+  }
+  return out.filter(Boolean).join('\n\n');
+}
+
+/* paste images straight into a note */
+document.addEventListener('paste', async e => {
+  if (!N || !location.hash.startsWith('#/note/')) return;
+  const files = [...(e.clipboardData?.items || [])].filter(i => i.kind === 'file').map(i => i.getAsFile()).filter(Boolean);
+  if (!files.length) return;
+  e.preventDefault();
+  const bEl = document.activeElement?.closest?.('.block');
+  let at = bEl ? +bEl.dataset.i + 1 : N.blocks.length;
+  for (const f of files) {
+    const a = await saveAttachment(f, N.id);
+    N.blocks.splice(at++, 0, f.type.startsWith('image/') ? {id: uid(), type: 'image', attId: a.id, caption: ''} : {id: uid(), type: 'file', attId: a.id, name: a.name, size: a.size, mime: a.mime});
+  }
+  touch(); renderBlocks(); toast('Pasted');
+});
+
+/* ---------- Predictive suggestions ---------- */
+let sugTarget = null;
+const sug = $('#suggest');
+function hideSuggest() { sug.classList.add('hidden'); sugTarget = null; }
+function currentToken(el) {
+  const pos = el.selectionStart ?? el.value.length;
+  const before = el.value.slice(0, pos);
+  const m = before.match(/(;?[\p{L}\d][\p{L}\d'&.-]*|;)$/u);
+  return m ? {tok: m[0], start: pos - m[0].length, end: pos} : null;
+}
+function expandSnippet(text) {
+  const d = new Date();
+  return text.replace(/\{\{date\}\}/g, d.toLocaleDateString()).replace(/\{\{time\}\}/g, d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}));
+}
+function snippetsFor(spaceId) { return S.snippets.filter(s => !s.spaceId || s.spaceId === spaceId); }
+function updateSuggest(el) {
+  if (!el || !el.matches('[data-predict]') || !N) return hideSuggest();
+  const t = currentToken(el);
+  let items = [];
+  if (el.dataset.predict === 'tag') {
+    const v = el.value.trim().toLowerCase();
+    const all = [...new Set(S.notes.flatMap(n => n.tags || []))].filter(x => !N.tags.includes(x));
+    items = all.filter(x => !v || x.toLowerCase().startsWith(v)).slice(0, 10).map(x => ({label: '#' + x, kind: 'tag', val: x}));
+  } else if (t && t.tok.startsWith(';')) {
+    items = snippetsFor(N.spaceId).filter(s => s.trigger.startsWith(t.tok)).map(s => ({label: s.trigger + ' · ' + s.text.split('\n')[0].slice(0, 24), kind: 'snip', val: s, t}));
+  } else if (t && t.tok.length >= 2) {
+    items = suggestTerms(t.tok, N.spaceId).map(w => ({label: w, kind: 'term', val: w, t}));
+  }
+  if (!items.length) return hideSuggest();
+  sugTarget = el;
+  sug.innerHTML = items.map((it, i) => `<button class="${it.kind === 'snip' ? 'snip' : ''}" data-i="${i}">${esc(it.label)}</button>`).join('');
+  sug._items = items;
+  sug.classList.remove('hidden');
+  positionSuggest();
+}
+function positionSuggest() {
+  const vv = window.visualViewport;
+  const off = vv ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0;
+  sug.style.bottom = off + 'px';
+}
+window.visualViewport?.addEventListener('resize', positionSuggest);
+window.visualViewport?.addEventListener('scroll', positionSuggest);
+function insertAt(el, start, end, text) {
+  el.value = el.value.slice(0, start) + text + el.value.slice(end);
+  const p = start + text.length; el.setSelectionRange(p, p);
+  el.dispatchEvent(new Event('input', {bubbles: true}));
+  el.focus();
+}
+sug.addEventListener('pointerdown', e => e.preventDefault()); // keep keyboard open
+sug.addEventListener('click', e => {
+  const b = e.target.closest('[data-i]'); if (!b || !sugTarget) return;
+  const it = sug._items[+b.dataset.i], el = sugTarget;
+  if (it.kind === 'tag') { el.value = it.val; el.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})); return; }
+  const t = currentToken(el) || it.t;
+  if (it.kind === 'snip') insertAt(el, t.start, t.end, expandSnippet(it.val.text));
+  else insertAt(el, t.start, t.end, it.val + ' ');
+  updateSuggest(el);
+});
+document.addEventListener('input', e => {
+  const el = e.target;
+  if (el.matches?.('[data-predict]') && el.dataset.predict !== 'tag') {
+    // auto-expand snippet when trigger is followed by a space
+    const pos = el.selectionStart, before = el.value.slice(0, pos);
+    const m = before.match(/(;[\p{L}\d]+) $/u);
+    if (m && N) { const s = snippetsFor(N.spaceId).find(x => x.trigger === m[1]); if (s) { insertAt(el, pos - m[0].length, pos, expandSnippet(s.text)); return; } }
+  }
+  updateSuggest(el);
+});
+document.addEventListener('focusin', e => updateSuggest(e.target));
+document.addEventListener('focusout', () => setTimeout(() => { if (!document.activeElement?.matches?.('[data-predict]')) hideSuggest(); }, 120));
+document.addEventListener('selectionchange', () => { const a = document.activeElement; if (a?.matches?.('[data-predict]')) updateSuggest(a); });
+
+/* ---------- Settings ---------- */
+async function renderSettings() {
+  let usage = '';
+  try { const est = await navigator.storage?.estimate(); if (est) usage = `${fmtSize(est.usage || 0)} used`; } catch {}
+  const persisted = await navigator.storage?.persisted?.().catch(() => false);
+  $('#app').innerHTML = `
+  <div class="top"><div class="row"><button class="icon-btn" id="bBack">←</button><div class="title grow">Settings</div></div></div>
+  <div class="settings">
+    <div class="box"><h3>Spaces</h3><div id="spaceList">${S.spaces.map(s => `<div class="li"><span class="dot" style="--c:${s.color}"></span><span class="grow">${esc(s.name)} <span class="muted">· ${S.notes.filter(n => n.spaceId === s.id).length} notes</span></span><button class="btn ghost" data-edit-space="${s.id}">Edit</button></div>`).join('')}</div>
+      <button class="mini" id="addSpace">+ Add space</button></div>
+    <div class="box"><h3>Snippets</h3><div class="muted" style="margin-bottom:6px">Type the trigger then a space to expand, or tap it in the suggestion bar. Use {{date}} / {{time}}.</div>
+      <div id="snipList">${S.snippets.map(s => `<div class="li"><code class="grow">${esc(s.trigger)}</code><span class="muted">${s.spaceId ? esc(spaceById(s.spaceId).name) : 'All spaces'}</span><button class="btn ghost" data-edit-snip="${s.id}">Edit</button></div>`).join('')}</div>
+      <button class="mini" id="addSnip">+ Add snippet</button></div>
+    <div class="box"><h3>Data</h3>
+      <div class="muted" style="margin-bottom:10px">${S.notes.length} notes · ${usage} · Storage ${persisted ? 'protected ✓' : 'not protected (browser may clear it under pressure)'}</div>
+      <div class="row" style="flex-wrap:wrap">
+        <button class="btn" id="exp">Export backup</button>
+        <button class="btn ghost" id="imp">Import backup</button>
+        ${persisted ? '' : '<button class="btn ghost" id="persist">Protect storage</button>'}
+      </div></div>
+    <div class="muted" style="text-align:center">Notebook v${APP_VERSION}</div>
+  </div>`;
+  $('#bBack').onclick = () => go('#/');
+  $('#addSpace').onclick = () => editSpace(null);
+  $('#spaceList').onclick = e => { const b = e.target.closest('[data-edit-space]'); if (b) editSpace(b.dataset.editSpace); };
+  $('#addSnip').onclick = () => editSnippet(null);
+  $('#snipList').onclick = e => { const b = e.target.closest('[data-edit-snip]'); if (b) editSnippet(b.dataset.editSnip); };
+  $('#exp').onclick = exportData;
+  $('#imp').onclick = importData;
+  $('#persist') && ($('#persist').onclick = async () => { const ok = await navigator.storage.persist(); toast(ok ? 'Storage protected' : 'Browser declined — install the app to home screen and try again'); renderSettings(); });
+}
+function editSpace(id) {
+  const s = id ? {...S.spaces.find(x => x.id === id)} : {id: uid(), name: '', color: '#ffb35b', order: S.spaces.length, syncMode: 'local'};
+  const count = S.notes.filter(n => n.spaceId === s.id).length;
+  sheet(`<h4>${id ? 'Edit space' : 'New space'}</h4>
+    <div class="field"><label>Name</label><input id="spN" value="${esc(s.name)}"></div>
+    <div class="field"><label>Color</label><input id="spC" type="color" value="${s.color}" style="height:44px;padding:4px"></div>
+    <div class="row"><button class="btn grow" id="spSave">Save</button>${id ? `<button class="btn danger" id="spDel" ${count ? 'disabled style="opacity:.4"' : ''}>Delete</button>` : ''}</div>
+    ${id && count ? '<div class="muted" style="margin-top:8px">Move or delete its notes before deleting a space.</div>' : ''}`,
+  (el, close) => {
+    $('#spSave', el).onclick = async () => {
+      s.name = $('#spN', el).value.trim() || 'Untitled'; s.color = $('#spC', el).value;
+      await put('spaces', s); const i = S.spaces.findIndex(x => x.id === s.id); i >= 0 ? S.spaces[i] = s : S.spaces.push(s);
+      close(); renderSettings();
+    };
+    $('#spDel', el) && ($('#spDel', el).onclick = async () => {
+      if (count || S.spaces.length < 2) return;
+      await del('spaces', s.id); S.spaces = S.spaces.filter(x => x.id !== s.id); if (S.space === s.id) S.space = 'all'; close(); renderSettings();
+    });
+  });
+}
+function editSnippet(id) {
+  const s = id ? {...S.snippets.find(x => x.id === id)} : {id: uid(), trigger: ';', text: '', spaceId: null};
+  sheet(`<h4>${id ? 'Edit snippet' : 'New snippet'}</h4>
+    <div class="field"><label>Trigger (starts with ;)</label><input id="snT" value="${esc(s.trigger)}" autocapitalize="off"></div>
+    <div class="field"><label>Space</label><select id="snS"><option value="">All spaces</option>${S.spaces.map(x => `<option value="${x.id}" ${s.spaceId === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
+    <div class="field"><label>Text</label><textarea id="snX" rows="6">${esc(s.text)}</textarea></div>
+    <div class="row"><button class="btn grow" id="snSave">Save</button>${id ? '<button class="btn danger" id="snDel">Delete</button>' : ''}</div>`,
+  (el, close) => {
+    $('#snSave', el).onclick = async () => {
+      let t = $('#snT', el).value.trim().replace(/\s+/g, ''); if (!t.startsWith(';')) t = ';' + t;
+      if (t.length < 2) return toast('Trigger needs at least one character');
+      s.trigger = t; s.text = $('#snX', el).value; s.spaceId = $('#snS', el).value || null;
+      await put('snippets', s); const i = S.snippets.findIndex(x => x.id === s.id); i >= 0 ? S.snippets[i] = s : S.snippets.push(s);
+      close(); renderSettings();
+    };
+    $('#snDel', el) && ($('#snDel', el).onclick = async () => { await del('snippets', s.id); S.snippets = S.snippets.filter(x => x.id !== s.id); close(); renderSettings(); });
+  });
+}
+const blobToB64 = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
+async function exportData() {
+  toast('Building backup…');
+  const atts = await getAll('attachments');
+  const data = {app: 'notebook', version: APP_VERSION, exported: Date.now(), spaces: S.spaces, notes: S.notes, snippets: S.snippets,
+    attachments: await Promise.all(atts.map(async a => ({...a, blob: await blobToB64(a.blob)})))};
+  const file = new File([JSON.stringify(data)], `notebook-backup-${new Date().toISOString().slice(0, 10)}.json`, {type: 'application/json'});
+  if (navigator.canShare?.({files: [file]})) { try { await navigator.share({files: [file], title: 'Notebook backup'}); return; } catch {} }
+  const l = document.createElement('a'); l.href = URL.createObjectURL(file); l.download = file.name; l.click();
+}
+async function importData() {
+  const [f] = await pickFile('application/json,.json'); if (!f) return;
+  let data; try { data = JSON.parse(await f.text()); } catch { return toast('Not a valid backup file'); }
+  if (data.app !== 'notebook') return toast('Not a Notebook backup');
+  const mode = await menu(`Import ${data.notes.length} notes`, [{label: 'Merge (keep newer version of each note)', value: 'merge'}, {label: 'Replace everything', value: 'replace', danger: true}, {label: 'Cancel', value: null}]);
+  if (!mode) return;
+  if (mode === 'replace') for (const s of ['spaces', 'notes', 'attachments', 'snippets']) await req(tx(s, 'readwrite').clear());
+  for (const s of data.spaces) await put('spaces', s);
+  for (const s of data.snippets) await put('snippets', s);
+  for (const n of data.notes) { const cur = mode === 'merge' && await get('notes', n.id); if (!cur || cur.updated < n.updated) await put('notes', n); }
+  for (const a of data.attachments) { const blob = await (await fetch(a.blob)).blob(); await put('attachments', {...a, blob}); }
+  S.urlCache.clear(); await loadAll(); toast('Import complete'); go('#/');
+}
+
+/* ---------- PWA bits ---------- */
+(function manifest() {
+  const icon = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="110" fill="#14161b"/><rect x="130" y="96" width="260" height="320" rx="28" fill="#5b9dff"/><rect x="170" y="160" width="180" height="22" rx="11" fill="#14161b"/><rect x="170" y="216" width="140" height="22" rx="11" fill="#14161b"/><rect x="170" y="272" width="160" height="22" rx="11" fill="#14161b"/></svg>`);
+  const m = {name: 'Notebook', short_name: 'Notebook', start_url: location.pathname, display: 'standalone', background_color: '#14161b', theme_color: '#14161b',
+    icons: [{src: icon, sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable'}]};
+  const l = document.createElement('link'); l.rel = 'manifest'; l.href = 'data:application/manifest+json,' + encodeURIComponent(JSON.stringify(m)); document.head.append(l);
+  const ai = document.createElement('link'); ai.rel = 'apple-touch-icon'; ai.href = icon; document.head.append(ai);
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
+window.addEventListener('pagehide', saveNow);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
+
+/* ---------- Boot ---------- */
+(async () => {
+  db = await openDB();
+  await loadAll();
+  route();
+})();
+</script>
+</body>
+</html>
