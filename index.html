@@ -62,6 +62,16 @@ mark{background:#ffd54a55;color:inherit;border-radius:3px}
 .tag.x::after{content:" ×";color:var(--muted)}
 .block{position:relative;margin:0 0 10px;padding-right:36px}
 .block .bmenu{position:absolute;right:0;top:2px;width:32px;height:32px;border-radius:8px;color:var(--muted);font-size:18px}
+/* v0.3.2: ↑ ↓ on every block (tap = one step, hold = top / bottom) */
+.block .bmv{display:none;position:absolute;right:0;width:32px;height:30px;border-radius:8px;color:var(--muted);font-size:16px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
+.block .bmv:active,.block .bmv.held{background:var(--panel2);color:var(--accent)}
+.block .bmv:disabled{opacity:.25}
+.block .b-up{top:36px}.block .b-dn{top:68px}
+.block.act{min-height:100px}
+.block.act .bmv{display:grid;place-items:center}
+.block.act::before{content:"";position:absolute;right:34px;top:4px;bottom:4px;border-right:2px solid #5b9dff55;border-radius:2px}
+.block.moved{animation:moved 1s ease-out}
+@keyframes moved{0%{background:#5b9dff33;border-radius:10px}100%{background:transparent}}
 .block textarea{resize:none;overflow:hidden;min-height:44px;background:transparent;border-color:transparent;padding:8px 6px}
 .block textarea:focus{background:var(--panel)}
 .block.b-heading input{font-size:19px;font-weight:700;background:transparent;border-color:transparent;padding:6px}
@@ -77,11 +87,20 @@ table{border-collapse:collapse;min-width:100%}
 td{border:1px solid var(--line);padding:0;min-width:110px}
 td input{border:0;border-radius:0;background:transparent;padding:8px;font-size:14px}
 tr:first-child td input{font-weight:700;background:var(--panel)}
-.img-block img{max-width:100%;border-radius:8px;display:block;cursor:zoom-in}
-.img-block input{margin-top:6px;font-size:14px;padding:6px 8px;background:transparent;border-color:transparent;color:var(--muted)}
+.img-block img{max-width:100%;max-height:62vh;max-height:62svh;border-radius:8px;display:block;cursor:zoom-in;border:1px solid var(--line)}
+.img-block input{margin-bottom:6px;font-size:15px;font-weight:600;padding:6px 8px;background:transparent;border-color:transparent}
+.img-block input::placeholder{font-weight:400}
+.block .img-block textarea.shot-notes{margin-top:6px;font-size:15px;min-height:40px;padding:8px;border-left:3px solid var(--line);border-radius:0 8px 8px 0}
+.block .img-block textarea.shot-notes:focus{border-left-color:var(--accent)}
+.img-block.tall{display:grid;grid-template-columns:minmax(0,46%) minmax(0,1fr);gap:0 8px;align-items:start}
+.img-block.tall>input,.img-block.tall>.nextshot{grid-column:1/-1}
+.img-block.tall img{width:100%;max-height:none}
+.block .img-block.tall textarea.shot-notes{margin-top:0;min-height:96px;font-size:14.5px}
+.nextshot{display:flex;gap:6px;margin-top:6px}
+.nextshot button{flex:1;background:var(--panel);border:1px dashed var(--line);border-radius:10px;padding:9px 10px;font-size:14px;color:var(--accent)}
 .file-block{display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px}
 .file-block .ic{font-size:26px}
-.addbar{display:flex;gap:6px;overflow-x:auto;padding:8px 0;scrollbar-width:none}
+.addbar{display:flex;gap:6px;overflow-x:auto;padding:8px 0;scrollbar-width:none;position:sticky;top:0;z-index:15;background:var(--bg);margin:0 -12px 6px;padding:8px 12px;border-bottom:1px solid var(--line)}
 .addbar button{flex:none;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:14px}
 
 /* suggestion bar */
@@ -101,8 +120,19 @@ tr:first-child td input{font-weight:700;background:var(--panel)}
 .btn.danger{background:var(--danger)}
 .field{margin-bottom:10px}
 .field label{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
-.viewer{position:fixed;inset:0;background:#000e;z-index:70;display:grid;place-items:center}
-.viewer img{max-width:100vw;max-height:100vh;object-fit:contain}
+/* v0.3.2: image viewer you can always leave (✕, tap outside, Esc, back gesture, swipe down) */
+.viewer{position:fixed;inset:0;background:#000;z-index:70;cursor:pointer;touch-action:pan-x pan-y;overscroll-behavior:contain}
+.vw-scroll{position:absolute;inset:0;overflow:auto;display:grid;place-items:center;padding:calc(env(safe-area-inset-top) + 64px) 0 calc(env(safe-area-inset-bottom) + 44px);-webkit-overflow-scrolling:touch}
+.vw-scroll img{max-width:calc(100vw - 24px);max-height:calc(100vh - 140px);max-height:calc(100dvh - 140px - env(safe-area-inset-top) - env(safe-area-inset-bottom));object-fit:contain;display:block;cursor:zoom-in;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.viewer.zoom .vw-scroll{place-items:start;padding:0}
+.viewer.zoom .vw-scroll img{max-width:none;max-height:none;cursor:zoom-out}
+.vw-bar{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top) + 8px) 10px 8px;background:linear-gradient(#000c,#0000);pointer-events:none;z-index:2}
+.vw-bar>*{pointer-events:auto}
+.vw-btn{width:46px;height:46px;border-radius:50%;background:#1c1f26dd;border:1px solid #fff3;color:#fff;font-size:22px;display:grid;place-items:center}
+.vw-cap{flex:1;min-width:0;color:#fff;font-size:14px;text-shadow:0 1px 3px #000;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none}
+.vw-nav{position:absolute;top:50%;transform:translateY(-50%);z-index:2}
+.vw-prev{left:8px}.vw-next{right:8px}
+.vw-hint{position:absolute;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 14px);text-align:center;color:#fffa;font-size:12px;pointer-events:none;z-index:2}
 .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);padding:10px 16px;border-radius:10px;z-index:80;font-size:14px}
 .settings{padding:12px;display:grid;gap:14px}
 .box{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px}
@@ -145,7 +175,8 @@ tr:first-child td input{font-weight:700;background:var(--panel)}
 .block .lg input[data-k=summary]{font-weight:700;font-size:15px}
 .lg>*{min-width:0}
 .lg .cs-h{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-.block .lg .cs-h select{flex:1 1 90px;min-width:0;width:auto;padding:7px 6px}
+.block .lg .cs-h select{flex:1 1 auto;min-width:0;width:auto;padding:7px 4px}
+.block .lg .cs-h select[data-k=status]{min-width:118px}
 .lg-st{flex:none;align-self:center;border-radius:999px;padding:5px 10px;font-size:12px;font-weight:700;border:1px solid var(--line);background:var(--panel2);white-space:nowrap}
 .st-open{color:#8fbcff;border-color:#5b9dff66}.st-progress{color:#ffc27a;border-color:#ffb35b66}.st-resolved{color:#7ee0a8;border-color:#4fd18b66}
 .lg-row h3{white-space:normal}
@@ -163,7 +194,7 @@ tr:first-child td input{font-weight:700;background:var(--panel)}
    Notebook v0.1 — single-file PWA
    Stores: spaces, notes (blocks inline), attachments, snippets
    ========================================================= */
-const APP_VERSION = '0.3.1';
+const APP_VERSION = '0.3.2';
 const DB_NAME = 'notebook-db', DB_VER = 2;
 const $ = (s, r = document) => r.querySelector(s);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -289,7 +320,7 @@ function noteText(n) {
     if (b.type === 'text' || b.type === 'heading' || b.type === 'code') parts.push(b.content || '');
     else if (b.type === 'checklist') parts.push((b.items || []).map(i => i.text).join('\n'));
     else if (b.type === 'table') parts.push((b.rows || []).map(r => r.join(' ')).join('\n'));
-    else if (b.type === 'image') parts.push(b.caption || '');
+    else if (b.type === 'image') parts.push(b.caption || '', b.notes || '');
     else if (b.type === 'file') parts.push(b.name || '');
     else if (b.type === 'changespec') parts.push([b.project, b.target, b.element, b.before, b.after, b.why, b.status].filter(Boolean).join('\n'));
     else if (b.type === 'logitem') parts.push([logCat(b.cat).label, b.summary, b.area, b.current, b.desired, b.notes, LOG_STATUS[b.status]].filter(Boolean).join('\n'));
@@ -467,7 +498,74 @@ async function folderMenu(id) {
   }
   route();
 }
-function viewImage(src) { const v = document.createElement('div'); v.className = 'viewer'; v.innerHTML = `<img src="${src}">`; v.onclick = () => v.remove(); document.body.append(v); }
+/* Full-screen image viewer. Always escapable: ✕, tap the black area, Esc, the phone's back gesture, or swipe down.
+   Tap the picture to zoom in/out; ‹ › (or swipe sideways / arrow keys) step through the note's other images. */
+const VW = {el: null, pushed: false};
+function viewImage(src, gallery) {
+  if (VW.el) closeViewer(true);
+  const list = gallery?.length ? gallery : [{src}];
+  let k = Math.max(0, list.findIndex(g => g.src === src));
+  const v = document.createElement('div'); v.className = 'viewer'; v.setAttribute('role', 'dialog'); v.setAttribute('aria-label', 'Image viewer');
+  v.innerHTML = `<div class="vw-scroll"><img alt=""></div>
+    <div class="vw-bar"><button class="vw-btn" data-vw="close" aria-label="Close">✕</button><div class="vw-cap"></div></div>
+    ${list.length > 1 ? `<button class="vw-btn vw-nav vw-prev" data-vw="prev" aria-label="Previous">‹</button><button class="vw-btn vw-nav vw-next" data-vw="next" aria-label="Next">›</button>` : ''}
+    <div class="vw-hint">Tap picture to zoom · tap outside or swipe down to close</div>`;
+  const sc = $('.vw-scroll', v), img = $('img', sc), cap = $('.vw-cap', v);
+  const show = () => {
+    v.classList.remove('zoom'); img.style.width = ''; img.src = list[k].src;
+    cap.textContent = (list.length > 1 ? `${k + 1} / ${list.length}` : '') + (list[k].caption ? (list.length > 1 ? ' · ' : '') + list[k].caption : '');
+  };
+  const step = d => { if (list.length > 1) { k = (k + d + list.length) % list.length; show(); } };
+  const zoom = e => {
+    if (v.classList.contains('zoom')) { v.classList.remove('zoom'); img.style.width = ''; return; }
+    const r = img.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+    const w = Math.max(r.width * 2.2, Math.min(img.naturalWidth, innerWidth * 1.6));
+    v.classList.add('zoom'); img.style.width = w + 'px';
+    const h = w * img.naturalHeight / img.naturalWidth;
+    sc.scrollLeft = fx * w - e.clientX; sc.scrollTop = fy * h - e.clientY;
+  };
+  v.addEventListener('click', e => {
+    const b = e.target.closest('[data-vw]');
+    if (b) { e.stopPropagation(); if (b.dataset.vw === 'close') closeViewer(); else step(b.dataset.vw === 'next' ? 1 : -1); return; }
+    if (e.target === img) return zoom(e);
+    closeViewer(); // anywhere outside the picture
+  });
+  let t0 = null;
+  v.addEventListener('touchstart', e => { t0 = e.touches.length === 1 && !v.classList.contains('zoom') ? {x: e.touches[0].clientX, y: e.touches[0].clientY} : null; }, {passive: true});
+  v.addEventListener('touchend', e => {
+    if (!t0) return; const t = e.changedTouches[0], dx = t.clientX - t0.x, dy = t.clientY - t0.y; t0 = null;
+    if (dy > 90 && Math.abs(dy) > Math.abs(dx) * 1.5) closeViewer();
+    else if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1);
+  });
+  VW.el = v; VW.step = step; document.body.append(v); document.body.style.overflow = 'hidden';
+  document.activeElement?.blur?.(); // drop the keyboard so it can't cover the controls
+  show();
+  // Give the viewer its own history entry so the phone's back gesture/button closes it instead of leaving the note.
+  try { history.pushState({nbViewer: 1}, ''); VW.pushed = true; } catch { VW.pushed = false; }
+}
+function closeViewer(skipHistory) {
+  if (!VW.el) return;
+  VW.el.remove(); VW.el = null; document.body.style.overflow = '';
+  if (VW.pushed && !skipHistory && history.state?.nbViewer) { VW.pushed = false; history.back(); }
+  VW.pushed = false;
+}
+window.addEventListener('popstate', () => { if (VW.el) { VW.pushed = false; closeViewer(true); } });
+document.addEventListener('keydown', e => {
+  if (!VW.el) return;
+  if (e.key === 'Escape') { e.preventDefault(); closeViewer(); }
+  else if (e.key === 'ArrowRight') VW.step(1);
+  else if (e.key === 'ArrowLeft') VW.step(-1);
+});
+// Images in the open note, in order, for stepping through in the viewer.
+async function noteGallery() {
+  if (!N) return [];
+  const out = [];
+  for (const b of N.blocks) {
+    if (b.type === 'image' && b.attId) out.push({src: await attURL(b.attId), caption: b.caption || ''});
+    if (b.type === 'changespec' && b.shotAttId) out.push({src: await attURL(b.shotAttId), caption: 'Change request' + (b.element ? ' · ' + b.element : '')});
+  }
+  return out;
+}
 
 /* ---------- Dev log (v0.3) ----------
    logitem blocks: devkit-style bug / feature / task tracking inside any note.
@@ -597,7 +695,7 @@ async function logBrief(spaceId, folderId, items) {
 function go(hash) { if (location.hash !== hash) location.hash = hash; else route(); }
 window.addEventListener('hashchange', route);
 async function route() {
-  hideSuggest();
+  hideSuggest(); if (VW.el) closeViewer(true);
   const h = location.hash.slice(1) || '/';
   if (h.startsWith('/note/')) return renderEditor(h.slice(6));
   if (h === '/search') return renderSearch();
@@ -738,8 +836,8 @@ function touch() { N.updated = Date.now(); clearTimeout(saveTimer); saveTimer = 
 async function saveNow() { clearTimeout(saveTimer); if (!N) return; await put('notes', N); rebuildTerms(); }
 
 const BLOCK_TYPES = [
-  {type: 'text', label: '¶ Text'}, {type: 'heading', label: 'H Heading'}, {type: 'checklist', label: '☑ Checklist'},
-  {type: 'table', label: '▦ Table'}, {type: 'image', label: '🖼 Image'}, {type: 'file', label: '📎 File'},
+  {type: 'text', label: '¶ Text'}, {type: 'image', label: '📸 Screenshots'}, {type: 'heading', label: 'H Heading'}, {type: 'checklist', label: '☑ Checklist'},
+  {type: 'table', label: '▦ Table'}, {type: 'file', label: '📎 File'},
   {type: 'code', label: '</> Code'}, {type: 'changespec', label: '🎨 Change request'}, {type: 'logitem', label: '🐛 Log item'}, {type: 'divider', label: '— Divider'},
 ];
 const CS_STATUS = ['proposed', 'sent', 'applied', 'rejected'];
@@ -780,8 +878,8 @@ async function renderEditor(id) {
         <button class="btn ghost sm" id="bClearDue">Clear</button>
         <button class="btn ghost sm" id="bCal">📅 Calendar</button></div>` : ''}
     </div>
-    <div id="blocks"></div>
     <div class="addbar" id="addbar">${BLOCK_TYPES.map(t => `<button data-add="${t.type}">${t.label}</button>`).join('')}</div>
+    <div id="blocks"></div>
   </div>`;
   $('#bBack').onclick = async () => { await saveNow(); go(S.lastList || '#/'); };
   $('#bPin').onclick = () => { N.pinned = !N.pinned; $('#bPin').textContent = N.pinned ? '📌' : '📍'; touch(); };
@@ -797,7 +895,10 @@ async function renderEditor(id) {
   $('#bClearDue') && ($('#bClearDue').onclick = () => { N.due = null; N.done = false; N.alerted = false; touch(); renderEditor(N.id); });
   $('#bCal') && ($('#bCal').onclick = () => addToCalendar(N));
   renderTags();
-  $('#addbar').onclick = e => { const b = e.target.closest('[data-add]'); if (b) addBlock(b.dataset.add); };
+  // v0.3.2: the add bar sits above the blocks and sticks under the top bar; new blocks go below the block you're in (or at the end).
+  $('#addbar').style.top = $('.top').offsetHeight + 'px';
+  $('#addbar').onpointerdown = e => { if (e.target.closest('[data-add]')) e.preventDefault(); }; // keep focus (and the active block) while tapping
+  $('#addbar').onclick = e => { const b = e.target.closest('[data-add]'); if (!b) return; const i = N.blocks.findIndex(x => x.id === S.actBlock); addBlock(b.dataset.add, i > -1 ? i + 1 : undefined); };
   await renderBlocks();
 }
 function renderTags() {
@@ -825,9 +926,14 @@ async function addBlock(type, at) {
     N.blocks.splice(idx, 0, newBlock(type));
   }
   touch(); await renderBlocks();
-  const el = $(`#blocks .block:nth-child(${idx + 1})`);
-  el?.querySelector('textarea, input[type=text], input:not([type])')?.focus();
-  el?.scrollIntoView({block: 'center', behavior: 'smooth'});
+  focusNewBlock(idx);
+}
+// After adding a block: screenshots go straight to their notes, other blocks to their first field.
+function focusNewBlock(idx) {
+  const el = $(`#blocks .block[data-i="${idx}"]`); if (!el) return;
+  const f = N.blocks[idx]?.type === 'image' ? el.querySelector('textarea[data-k=notes]') : el.querySelector('textarea, input[type=text], input:not([type])');
+  f?.focus({preventScroll: true});
+  el.scrollIntoView({block: N.blocks[idx]?.type === 'image' ? 'start' : 'center', behavior: 'smooth'});
 }
 function autoGrow(ta) { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; }
 
@@ -848,8 +954,14 @@ async function renderBlocks() {
         inner = `<div class="tbl-wrap"><table>${(b.rows || []).map((r, ri) => `<tr>${r.map((c, ci) => `<td><input type="text" data-r="${ri}" data-c="${ci}" data-predict value="${esc(c)}"></td>`).join('')}</tr>`).join('')}</table></div>
           <button class="mini" data-act="addrow">+ row</button><button class="mini" data-act="addcol">+ column</button><button class="mini" data-act="delrow">− row</button><button class="mini" data-act="delcol">− column</button>`;
         break;
-      case 'image':
-        inner = `<div class="img-block"><img src="${await attURL(b.attId)}" data-act="view" alt=""><input type="text" data-k="caption" data-predict placeholder="Caption…" value="${esc(b.caption)}"></div>`; break;
+      case 'image': {
+        const endOfRun = N.blocks[i + 1]?.type !== 'image';
+        inner = `<div class="img-block"><input type="text" data-k="caption" data-predict placeholder="Title — what this shows…" value="${esc(b.caption)}" enterkeyhint="next">
+          <img src="${await attURL(b.attId)}" data-act="view" alt="">
+          <textarea class="shot-notes" data-k="notes" data-predict rows="1" placeholder="• Notes on this screenshot…">${esc(b.notes || '')}</textarea>
+          ${endOfRun ? `<div class="nextshot"><button data-act="nextshot">📸 ＋ Next screenshot</button></div>` : ''}</div>`;
+        break;
+      }
       case 'file':
         inner = `<div class="file-block"><span class="ic">📄</span><div class="grow"><div>${esc(b.name)}</div><div class="muted">${fmtSize(b.size || 0)}</div></div><button class="btn ghost" data-act="open">Open</button></div>`; break;
       case 'changespec':
@@ -880,14 +992,87 @@ async function renderBlocks() {
       default: // block types added later (e.g. by the design tool) are preserved untouched
         inner = `<div class="unk muted">Block type “${esc(b.type)}” isn't supported in this version — it's kept as-is.<pre>${esc(JSON.stringify(b, null, 1).slice(0, 600))}</pre></div>`;
     }
-    return `<div class="block b-${b.type}" data-i="${i}">${inner}<button class="bmenu" data-act="menu">⋮</button></div>`;
+    return `<div class="block b-${b.type}${b.id === S.actBlock ? ' act' : ''}" data-i="${i}">${inner}<button class="bmenu" data-act="menu" aria-label="Block menu">⋮</button>` +
+      `<button class="bmv b-up" data-mv="-1" aria-label="Move up (hold: to top)" ${i === 0 ? 'disabled' : ''}>↑</button><button class="bmv b-dn" data-mv="1" aria-label="Move down (hold: to bottom)" ${i === N.blocks.length - 1 ? 'disabled' : ''}>↓</button></div>`;
   }));
   wrap.innerHTML = html.join('');
   wrap.querySelectorAll('textarea').forEach(autoGrow);
   wireBlocks(wrap);
 }
 
+// The block you're working in shows ↑ ↓ beside its ⋮ menu.
+function setActBlock(bEl) {
+  if (!bEl || bEl.classList.contains('act')) return;
+  document.querySelectorAll('#blocks .block.act').forEach(x => x.classList.remove('act'));
+  bEl.classList.add('act'); S.actBlock = N.blocks[+bEl.dataset.i]?.id;
+}
+// Move block i one step (d = ±1) or all the way (toEnd). The block stays under your finger so you can keep tapping.
+async function moveBlock(i, d, toEnd) {
+  const j = toEnd ? (d < 0 ? 0 : N.blocks.length - 1) : i + d;
+  if (j < 0 || j >= N.blocks.length || j === i) return;
+  const oldTop = $(`#blocks .block[data-i="${i}"]`)?.getBoundingClientRect().top;
+  const [b] = N.blocks.splice(i, 1); N.blocks.splice(j, 0, b);
+  S.actBlock = b.id; touch(); await renderBlocks();
+  const el = $(`#blocks .block[data-i="${j}"]`); if (!el) return;
+  if (toEnd || oldTop == null) el.scrollIntoView({block: 'center', behavior: 'smooth'});
+  else window.scrollBy(0, el.getBoundingClientRect().top - oldTop);
+  el.classList.remove('moved'); void el.offsetWidth; el.classList.add('moved');
+  navigator.vibrate?.(toEnd ? 25 : 8);
+  if (toEnd) toast(d < 0 ? 'Moved to top' : 'Moved to bottom');
+}
+// Notes under a screenshot: Enter continues a "• " bullet; Enter on an empty bullet ends the list and jumps to the next screenshot's notes.
+function bulletKey(e, el, bIdx) {
+  if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return false;
+  const v = el.value, p = el.selectionStart, ls = v.lastIndexOf('\n', p - 1) + 1, line = v.slice(ls, p);
+  const m = /^(\s*)([•\-*]|\d+[.)])\s/.exec(line);
+  if (!m) return false;
+  e.preventDefault();
+  if (line.trim() === m[2]) { // empty bullet → finish
+    el.value = v.slice(0, ls).replace(/\n$/, '') + v.slice(el.selectionEnd);
+    el.dispatchEvent(new Event('input', {bubbles: true}));
+    const next = N.blocks.findIndex((x, k) => k > bIdx && x.type === 'image');
+    const nb = next > -1 && $(`#blocks .block[data-i="${next}"] textarea[data-k=notes]`);
+    if (nb) { nb.focus(); nb.scrollIntoView({block: 'center', behavior: 'smooth'}); } else el.blur();
+    return true;
+  }
+  const n = /\d/.test(m[2]) ? (parseInt(m[2]) + 1) + m[2].slice(-1) : m[2];
+  insertAt(el, p, el.selectionEnd, '\n' + m[1] + n + ' ');
+  return true;
+}
 function wireBlocks(wrap) {
+  if (!wrap.dataset.wired) { // focus listeners only need adding once per editor
+    wrap.dataset.wired = 1;
+    wrap.addEventListener('focusin', e => {
+      setActBlock(e.target.closest('.block'));
+      const el = e.target; // start screenshot notes as a bullet list
+      if (el.dataset.k === 'notes' && !el.value) { el.value = '• '; el.setSelectionRange(2, 2); }
+    });
+    // Tall phone screenshots sit beside their notes; wide images keep notes underneath.
+    wrap.addEventListener('load', e => {
+      const im = e.target; if (im.tagName !== 'IMG' || !im.parentElement?.classList.contains('img-block')) return;
+      im.parentElement.classList.toggle('tall', im.naturalHeight / im.naturalWidth > 1.25);
+    }, true);
+    wrap.addEventListener('focusout', e => {
+      const el = e.target; if (el.dataset?.k !== 'notes') return;
+      if (/^\s*[•\-*]?\s*$/.test(el.value) && el.value) { el.value = ''; el.dispatchEvent(new Event('input', {bubbles: true})); }
+    });
+  }
+  // ↑ ↓: tap = one step, hold (~½ s) = top / bottom
+  let hold = null;
+  const endHold = () => { if (hold) { clearTimeout(hold.t); hold.btn.classList.remove('held'); } };
+  wrap.onpointerdown = e => {
+    const btn = e.target.closest('[data-mv]'); if (!btn || btn.disabled) return;
+    e.preventDefault(); endHold();
+    const i = +btn.closest('.block').dataset.i, d = +btn.dataset.mv;
+    hold = {btn, fired: false, t: setTimeout(() => { hold.fired = true; btn.classList.remove('held'); moveBlock(i, d, true); }, 450)};
+    btn.classList.add('held');
+  };
+  wrap.onpointerup = e => {
+    if (!hold) return; const h = hold; endHold(); hold = null;
+    if (!h.fired && e.target.closest('[data-mv]') === h.btn) moveBlock(+h.btn.closest('.block').dataset.i, +h.btn.dataset.mv, false);
+  };
+  wrap.onpointercancel = wrap.onpointerleave = () => { endHold(); hold = null; };
+  wrap.oncontextmenu = e => { if (e.target.closest('[data-mv]')) e.preventDefault(); };
   wrap.oninput = e => {
     const el = e.target, bEl = el.closest('.block'); if (!bEl) return;
     const b = N.blocks[+bEl.dataset.i];
@@ -906,6 +1091,8 @@ function wireBlocks(wrap) {
   };
   wrap.onkeydown = e => {
     const el = e.target;
+    if (el.dataset.k === 'notes') { bulletKey(e, el, +el.closest('.block').dataset.i); return; }
+    if (el.dataset.k === 'caption' && e.key === 'Enter') { e.preventDefault(); el.closest('.block').querySelector('textarea[data-k=notes]')?.focus(); return; }
     if (el.dataset.ci == null) return;
     const bEl = el.closest('.block'), b = N.blocks[+bEl.dataset.i], j = +el.dataset.ci;
     if (e.key === 'Enter') {
@@ -917,16 +1104,18 @@ function wireBlocks(wrap) {
     }
   };
   wrap.onclick = async e => {
+    setActBlock(e.target.closest('.block'));
     const a = e.target.closest('[data-act]'); if (!a) return;
     const i = +a.closest('.block').dataset.i, b = N.blocks[i];
     switch (a.dataset.act) {
+      case 'nextshot': return addBlock('image', i + 1);
       case 'menu': return blockMenu(i);
       case 'ckadd': b.items.push({text: '', done: false}); break;
       case 'addrow': b.rows.push(b.rows[0].map(() => '')); break;
       case 'addcol': b.rows.forEach((r, ri) => r.push(ri ? '' : 'Column ' + (r.length + 1))); break;
       case 'delrow': if (b.rows.length > 1) b.rows.pop(); break;
       case 'delcol': if (b.rows[0].length > 1) b.rows.forEach(r => r.pop()); break;
-      case 'view': return viewImage(a.src);
+      case 'view': return viewImage(a.src, await noteGallery());
       case 'open': { const u = await attURL(b.attId); const l = document.createElement('a'); l.href = u; l.download = b.name; l.target = '_blank'; l.click(); return; }
     }
     touch(); renderBlocks();
@@ -935,15 +1124,15 @@ function wireBlocks(wrap) {
 async function blockMenu(i) {
   const b = N.blocks[i];
   const opts = [];
-  if (i > 0) opts.push({label: '↑ Move up', value: 'up'});
-  if (i < N.blocks.length - 1) opts.push({label: '↓ Move down', value: 'down'});
+  if (i > 0) opts.push({label: '↑ Move up', value: 'up'}, {label: '⤒ Move to top', value: 'top'});
+  if (i < N.blocks.length - 1) opts.push({label: '↓ Move down', value: 'down'}, {label: '⤓ Move to bottom', value: 'bottom'});
   opts.push({label: '＋ Insert block below', value: 'insert'});
   if (b.type === 'table') opts.push({label: '⧉ Copy table as CSV', value: 'csv'});
   if (b.type === 'image') opts.push({label: '⬇ Save image', value: 'save'});
   opts.push({label: '🗑 Delete block', value: 'del', danger: true});
   const v = await menu('Block', opts);
   if (!v) return;
-  if (v === 'up' || v === 'down') { const j = v === 'up' ? i - 1 : i + 1; [N.blocks[i], N.blocks[j]] = [N.blocks[j], N.blocks[i]]; }
+  if (v === 'up' || v === 'down' || v === 'top' || v === 'bottom') return moveBlock(i, v === 'up' || v === 'top' ? -1 : 1, v === 'top' || v === 'bottom');
   if (v === 'insert') { const t = await menu('Insert', BLOCK_TYPES.map(t => ({label: t.label, value: t.type}))); if (t) return addBlock(t, i + 1); return; }
   if (v === 'csv') { const csv = b.rows.map(r => r.map(c => /[",\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c).join(',')).join('\n'); await navigator.clipboard?.writeText(csv); toast('Copied CSV'); return; }
   if (v === 'save') { const l = document.createElement('a'); l.href = await attURL(b.attId); l.download = 'image'; l.click(); return; }
@@ -1000,7 +1189,7 @@ function noteAsText(n) {
     if (b.type === 'divider') out.push('---');
     if (b.type === 'checklist') out.push(b.items.map(i => `- [${i.done ? 'x' : ' '}] ${i.text}`).join('\n'));
     if (b.type === 'table') out.push(b.rows.map((r, i) => '| ' + r.join(' | ') + ' |' + (i === 0 ? '\n|' + r.map(() => ' --- |').join('') : '')).join('\n'));
-    if (b.type === 'image') out.push(`[image${b.caption ? ': ' + b.caption : ''}]`);
+    if (b.type === 'image') out.push(`[image${b.caption ? ': ' + b.caption : ''}]` + (b.notes?.trim() ? '\n' + b.notes.trim() : ''));
     if (b.type === 'file') out.push(`[attachment: ${b.name}]`);
     if (b.type === 'logitem') out.push(`### ${logCat(b.cat).label}: ${b.summary || ''} (${LOG_STATUS[b.status] || 'Open'}${b.priority ? ', ' + PRI[b.priority] + ' priority' : ''})` + [['Screen/file', b.area], ['Current', b.current], ['Desired', b.desired], ['Notes', b.notes]].filter(x => x[1]).map(([k, v]) => `\n- ${k}: ${v}`).join(''));
     if (b.type === 'changespec') out.push(`### Change request (${b.status})\n- Project: ${b.project || ''}\n- Screen/file: ${b.target || ''}\n- Element: ${b.element || ''}\n- Current: ${b.before || ''}\n- Proposed: ${b.after || ''}\n- Why: ${b.why || ''}`);
@@ -1016,11 +1205,12 @@ document.addEventListener('paste', async e => {
   e.preventDefault();
   const bEl = document.activeElement?.closest?.('.block');
   let at = bEl ? +bEl.dataset.i + 1 : N.blocks.length;
+  const first = at;
   for (const f of files) {
     const a = await saveAttachment(f, N.id);
     N.blocks.splice(at++, 0, f.type.startsWith('image/') ? {id: uid(), type: 'image', attId: a.id, caption: ''} : {id: uid(), type: 'file', attId: a.id, name: a.name, size: a.size, mime: a.mime});
   }
-  touch(); renderBlocks(); toast('Pasted');
+  touch(); await renderBlocks(); focusNewBlock(first); toast('Pasted — add your notes');
 });
 
 /* ---------- Predictive suggestions ---------- */
@@ -1429,31 +1619,63 @@ async function buildPdf(scope, opts) {
           let w = f.portrait ? third : PG.cw, h = w * f.img.h / f.img.w;
           const lim = f.portrait ? maxH : Math.min(maxH, 430);
           if (h > lim) { w *= lim / h; h = lim; }
-          const cap = pdfWrap(pdfText(f.label + (f.caption ? ' — ' + f.caption : '')), 'F1', 8, f.portrait ? third : PG.cw);
+          const cap = pdfWrap(pdfText(f.label + (f.caption ? ' — ' + f.caption : '')), 'F2', 8.5, f.portrait ? third : PG.cw);
           return {...f, w, h, cap};
         });
-        const rowH = Math.max(...cells.map(c => c.h + 6 + c.cap.length * 10.5));
+        // v0.3.2: the label / title row sits above its images
+        const capH = Math.max(...cells.map(c => c.cap.length)) * 10.5 + 4;
+        const rowH = capH + Math.max(...cells.map(c => c.h));
         fl.need(rowH);
         let x = PG.m;
         for (const c of cells) {
           const cx = c.portrait ? x : PG.m + (PG.cw - c.w) / 2;
-          fl.image(c.img, cx, fl.y - c.h, c.w, c.h);
-          c.cap.forEach((ln, i) => fl.textAt(c.portrait ? x : PG.m + (PG.cw - pdfW(ln, 'F1', 8)) / 2, fl.y - c.h - 14 - i * 10.5, ln, i === 0 ? 'F1' : 'F1', 8, GRAY));
+          c.cap.forEach((ln, i) => fl.textAt(c.portrait ? x : PG.m + (PG.cw - pdfW(ln, 'F2', 8.5)) / 2, fl.y - 9 - i * 10.5, ln, 'F2', 8.5, DARK));
+          fl.image(c.img, cx, fl.y - capH - c.h, c.w, c.h);
           x += third + gap;
         }
-        fl.y -= rowH + 8; row = [];
+        fl.y -= rowH + 10; row = [];
       };
-      for (const f of figs) { if (!f.portrait) { drawRow(); row = [f]; drawRow(); } else { row.push(f); if (row.length === 3) drawRow(); } }
+      // A screenshot with notes gets its own row: title on top, picture on the left, notes beside it.
+      const drawShot = f => {
+        const notes = f.notes.split('\n').map(l => l.trimEnd()).filter(l => l.trim());
+        let w = f.portrait ? third : PG.cw, h = w * f.img.h / f.img.w; const lim = f.portrait ? 300 : Math.min(maxH, 400); // two annotated phone shots per page
+        if (h > lim) { w *= lim / h; h = lim; }
+        const textX = f.portrait ? PG.m + w + 18 : PG.m, textW = f.portrait ? PG.cw - w - 18 : PG.cw;
+        const cap = pdfWrap(pdfText(f.label + (f.caption ? ' — ' + f.caption : '')), 'F2', 10, PG.cw);
+        const lines = []; // [text, indent]
+        for (const l of notes) { const m = /^(\s*)([•\-*]|\d+[.)])\s+(.*)$/.exec(l); const body = m ? m[3] : l.trim(), bullet = m ? (/\d/.test(m[2]) ? m[2] : '•') : '';
+          pdfWrap(pdfText(body), 'F1', 10, textW - 14).forEach((ln, i) => lines.push([(i === 0 && bullet ? bullet : ''), ln])); }
+        const capH = cap.length * 13 + 4, lead = 13.5;
+        const sideH = f.portrait ? Math.max(h, lines.length * lead) : h + 6 + lines.length * lead;
+        fl.need(Math.min(capH + sideH, PG.top - PG.bottom));
+        cap.forEach((ln, i) => fl.textAt(PG.m, fl.y - 10 - i * 13, ln, 'F2', 10, DARK));
+        fl.y -= capH;
+        const imgX = f.portrait ? PG.m : PG.m + (PG.cw - w) / 2;
+        fl.image(f.img, imgX, fl.y - h, w, h);
+        let ty = f.portrait ? fl.y : fl.y - h - 6, broke = false;
+        for (const [b, ln] of lines) {
+          if (ty - lead < PG.bottom) { fl.newPage(); ty = fl.y; broke = true; }
+          if (b) fl.textAt(textX, ty - 10, pdfText(b === '•' ? '-' : b), 'F1', 10, GRAY);
+          fl.textAt(textX + 14, ty - 10, ln, 'F1', 10, DARK); ty -= lead;
+        }
+        fl.y = (broke ? ty : Math.min(fl.y - (f.portrait ? h : 0), ty)) - 14;
+        if (fl.y < PG.bottom) fl.newPage();
+      };
+      for (const f of figs) {
+        if (f.notes) { drawRow(); drawShot(f); }
+        else if (!f.portrait) { drawRow(); row = [f]; drawRow(); } else { row.push(f); if (row.length === 3) drawRow(); }
+      }
       drawRow(); figs = [];
     };
-    const addFig = (attId, caption) => {
+    const addFig = (attId, caption, notes) => {
       const img = opts.images && imgCache.get(attId);
       const label = figLabel();
-      if (!img) { flushFigs(); fl.para(`[${label}: image${caption ? ' — ' + caption : ''}${opts.images ? ' (missing)' : ' (left out)'}]`, {font: 'F3', size: 9, rgb: GRAY}); return; }
-      figs.push({img, label, caption, portrait: img.h / img.w > 1.25});
+      notes = (notes || '').trim();
+      if (!img) { flushFigs(); fl.para(`[${label}: image${caption ? ' — ' + caption : ''}${opts.images ? ' (missing)' : ' (left out)'}]`, {font: 'F3', size: 9, rgb: GRAY}); if (notes) fl.para(notes, {size: 10}); return; }
+      figs.push({img, label, caption, notes, portrait: img.h / img.w > 1.25});
     };
     for (const b of n.blocks || []) {
-      if (b.type === 'image') { addFig(b.attId, b.caption); continue; }
+      if (b.type === 'image') { addFig(b.attId, b.caption, b.notes); continue; }
       flushFigs();
       switch (b.type) {
         case 'text': if ((b.content || '').trim()) fl.para(b.content.replace(/\s+$/, '')); break;
