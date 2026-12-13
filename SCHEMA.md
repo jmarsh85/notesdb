@@ -1,4 +1,4 @@
-# Notebook — data contract (schema v2, app v0.3.4)
+# Notebook — data contract (schema v2, app v0.3.6)
 
 Shared contract for any app on the same origin (e.g. `jmarsh85.github.io`) that reads or writes Notebook data — first consumer: the design tool.
 
@@ -31,6 +31,12 @@ All blocks have `{id, type}` plus:
 - `divider` → (none)
 - `changespec` → `project, target, element, before, after, why, status ('proposed'|'sent'|'applied'|'rejected'), source, shotAttId?`
 - `logitem` → `cat ('bug'|'ui'|'feat'|'idea'|'task'|'refactor'|'note'), summary, area, current, desired, notes, status ('open'|'progress'|'resolved'), priority 0-3, logged: ms, resolved: ms|null` — dev log entry; the folder Log view (`#/log/<spaceId>/<folderId>`) rolls these up across subfolders, along with `changespec` blocks shown as UI items
+
+### Block tags (added v0.3.6)
+Any `text`, `heading`, `code`, `checklist`, `list`, `table`, `image` or `file` block may carry an optional
+`tag: {cat, status, priority, at, resolved}` — `cat` and `status` use the same values as `logitem`, `priority` 0-3, `at` = when it was tagged (ms), `resolved` = ms|null.
+No `tag` (or `tag` removed) means untagged. Tagged blocks appear in the folder Log view, the Brief and every export alongside `logitem` blocks,
+summarised from the block's own content. `logitem`, `changespec` and `divider` blocks are never tagged. Older versions ignore `tag` and keep it.
 
 Unknown block types are displayed read-only and preserved, so newer apps can add types without breaking older Notebook versions.
 

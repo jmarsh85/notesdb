@@ -183,7 +183,8 @@ tr:first-child td input{font-weight:700;background:var(--panel)}
 .lg-row h3{white-space:normal}
 #catChips{padding-top:4px}
 /* v0.3.3: list blocks — numbered / lettered / bullets, nesting, collapse */
-.lst-tools{display:none;gap:6px;align-items:center;margin:0 0 4px;flex-wrap:wrap}
+.lst-foot{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:2px}
+.lst-tools{display:none;gap:6px;align-items:center;flex-wrap:wrap;margin-left:auto}
 .block.act .lst-tools{display:flex}
 .block .lst-tools select{width:auto;padding:5px 8px;font-size:14px}
 .lst-tools button{height:32px;padding:0 10px;border-radius:8px;background:var(--panel2);border:1px solid var(--line);font-size:13px;color:var(--muted)}
@@ -195,8 +196,35 @@ button.lr-tog:active{background:var(--panel2);color:var(--accent)}
 .lr.shut>.lr-mk{color:var(--accent);font-weight:700}
 .block .lr textarea{flex:1;min-width:0;min-height:38px;padding:8px 6px;line-height:22px}
 .lr-more{flex:none;margin-top:9px;font-size:12px;color:var(--accent);background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:1px 8px}
+#suggest button.ltool.wide{min-width:auto;font-weight:600}
 #suggest button.ltool{color:var(--accent);border-color:#5b9dff66;font-weight:700;min-width:46px}
 #suggest .lsep{flex:none;width:1px;background:var(--line);margin:2px 2px}
+/* v0.3.6: smart menus (tap ⋮ or hold) and block tags */
+.card,.folder,.fab,.block .bmenu,.block img,.btag{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.holding{transition:transform .35s ease-out,background .35s;transform:scale(.985);background:var(--panel2)!important}
+.sm-h{display:flex;align-items:center;gap:8px;margin:0 0 4px}
+.sm-h h4{margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sm-sub{color:var(--muted);font-size:13px;margin:0 0 6px}
+.sm-sec{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:12px 0 6px}
+.sm-chips{display:flex;flex-wrap:wrap;gap:6px}
+.sm-chips .chip{padding:7px 11px;font-size:14px}
+.sm-chips .chip.st-open,.sm-chips .chip.st-progress,.sm-chips .chip.st-resolved{background:var(--panel)}
+.sm-chips .chip.on.st-open{background:#5b9dff;color:#0b0d12}.sm-chips .chip.on.st-progress{background:#ffb35b;color:#0b0d12}.sm-chips .chip.on.st-resolved{background:#4fd18b;color:#0b0d12}
+.sm-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.sm-grid button{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 4px;font-size:13.5px;line-height:1.25;min-height:58px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
+.sm-grid button .gi{font-size:19px}
+.sm-grid button:active{border-color:var(--accent)}
+.sm-grid button.hot{border-color:#ff6b6b88}
+.sheet .sm-list .opt{padding:11px 12px}
+.sm-row2{display:grid;grid-template-columns:1fr 1fr;gap:0 6px}
+.block.tagged{padding-left:8px}
+.block.tagged::after{content:"";position:absolute;left:0;top:30px;bottom:4px;width:3px;border-radius:2px;background:var(--tc)}
+.btag{display:inline-flex;align-items:center;gap:6px;margin:0 0 4px;padding:3px 10px 3px 8px;border-radius:999px;font-size:12.5px;font-weight:700;background:var(--panel);border:1px solid var(--tc);color:var(--text);max-width:100%}
+.btag .tdot{width:8px;height:8px;border-radius:50%;background:var(--tc);flex:none}
+.btag .tst{font-weight:600}
+.btag.res{opacity:.65}
+.block.flash{animation:moved 1.6s ease-out}
+.lg-row .tg{color:var(--muted)}
 </style>
 </head>
 <body>
@@ -210,7 +238,7 @@ button.lr-tog:active{background:var(--panel2);color:var(--accent)}
    Notebook v0.1 — single-file PWA
    Stores: spaces, notes (blocks inline), attachments, snippets
    ========================================================= */
-const APP_VERSION = '0.3.4';
+const APP_VERSION = '0.3.6';
 const DB_NAME = 'notebook-db', DB_VER = 2;
 const $ = (s, r = document) => r.querySelector(s);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -340,6 +368,7 @@ function noteText(n) {
     else if (b.type === 'file') parts.push(b.name || '');
     else if (b.type === 'changespec') parts.push([b.project, b.target, b.element, b.before, b.after, b.why, b.status].filter(Boolean).join('\n'));
     else if (b.type === 'logitem') parts.push([logCat(b.cat).label, b.summary, b.area, b.current, b.desired, b.notes, LOG_STATUS[b.status]].filter(Boolean).join('\n'));
+    if (b.tag?.cat && b.type !== 'logitem') parts.push(logCat(b.tag.cat).label + ' ' + (LOG_STATUS[b.tag.status] || ''));
   }
   return parts.join('\n');
 }
@@ -400,6 +429,7 @@ function search(q, f = {}) {
     if (f.type === 'due') { if (!isActive(n)) continue; }
     else if (f.type === 'overdue') { if (!isActive(n) || n.due >= Date.now()) continue; }
     else if (f.type === 'high') { if ((n.priority || 0) < 3) continue; }
+    else if (f.type === 'tagged') { if (!(n.blocks || []).some(b => b.tag?.cat && TAGGABLE(b))) continue; }
     else if (f.type && !(n.blocks || []).some(b => b.type === f.type)) continue;
     if (f.tag && !(n.tags || []).includes(f.tag)) continue;
     const title = (n.title || '').toLowerCase();
@@ -497,23 +527,6 @@ async function createFolder(spaceId, parentId) {
   const f = {id: uid(), spaceId, parentId: parentId || null, name, created: Date.now(), updated: Date.now()};
   await put('folders', f); S.folders.push(f); return f;
 }
-async function folderMenu(id) {
-  const f = folderById(id); if (!f) return;
-  const v = await menu('📁 ' + f.name, [
-    {label: '✎ Rename', value: 'rename'}, {label: '＋ New subfolder', value: 'sub'},
-    {label: '↪ Move…', value: 'move'}, {label: '⇩ Export PDF…', value: 'pdf'}, {label: '🗑 Delete folder', value: 'del', danger: true}]);
-  if (v === 'pdf') return exportPdfDialog({kind: 'folder', id});
-  if (v === 'rename') { const n = await promptBox('Rename folder', f.name); if (n) { f.name = n; f.updated = Date.now(); await put('folders', f); } }
-  if (v === 'sub') await createFolder(f.spaceId, f.id);
-  if (v === 'move') { const r = await pickFolder(f.spaceId, descendantIds(f.id), 'Move “' + f.name + '” into…'); if (r) { f.parentId = r.folderId; f.updated = Date.now(); await put('folders', f); } }
-  if (v === 'del' && await confirmBox('Delete “' + f.name + '”? Its notes and subfolders move up one level.', 'Delete folder')) {
-    for (const c of S.folders.filter(x => x.parentId === f.id)) { c.parentId = f.parentId || null; await put('folders', c); }
-    for (const n of S.notes.filter(x => x.folderId === f.id)) { n.folderId = f.parentId || null; await put('notes', n); }
-    await del('folders', f.id); await tomb('folder', f.id); S.folders = S.folders.filter(x => x.id !== f.id);
-    if (S.folder === f.id) { S.folder = f.parentId || null; return go(S.folder ? '#/f/' + S.folder : '#/'); }
-  }
-  route();
-}
 /* Full-screen image viewer. Always escapable: ✕, tap the black area, Esc, the phone's back gesture, or swipe down.
    Tap the picture to zoom in/out; ‹ › (or swipe sideways / arrow keys) step through the note's other images. */
 const VW = {el: null, pushed: false};
@@ -608,6 +621,8 @@ function logItems(spaceId, folderId) {
       if (b.type === 'logitem') out.push({n, bi, b, cat: b.cat || 'note', status: b.status || 'open', summary: b.summary || '(no summary)', area: b.area || '', priority: b.priority || 0, logged: b.logged || n.created, resolved: b.resolved || null});
       else if (b.type === 'changespec') out.push({n, bi, b, cs: true, cat: 'ui', status: b.status === 'applied' || b.status === 'rejected' ? 'resolved' : b.status === 'sent' ? 'progress' : 'open',
         summary: [b.element, b.after].filter(Boolean).join(' → ') || b.target || 'Change request', area: b.target || '', priority: 0, logged: n.created, resolved: null});
+      else if (b.tag?.cat && TAGGABLE(b)) out.push({n, bi, b, tagged: true, cat: LOG_CATS[b.tag.cat] ? b.tag.cat : 'note', status: LOG_STATUS[b.tag.status] ? b.tag.status : 'open', // v0.3.6 tagged block
+        summary: blockSummary(b) || '(empty ' + blockTypeLabel(b.type).toLowerCase() + ')', area: '', priority: b.tag.priority || 0, logged: b.tag.at || n.created, resolved: b.tag.resolved || null});
     });
   }
   return out;
@@ -635,6 +650,7 @@ async function renderLog(spaceId, folderId) {
       meta.push(`<span>📄 ${esc(it.n.title || 'Untitled')}${path && folderPath(it.n.folderId).length > folderPath(folderId).length ? ' · ' + esc(path) : ''}</span>`);
       meta.push(`<span>${it.status === 'resolved' && it.resolved ? '✓ ' + fmtDate(it.resolved) : fmtDate(it.logged)}</span>`);
       if (it.cs) meta.push('<span class="muted">change request</span>');
+      if (it.tagged) meta.push(`<span class="tg">🏷 tagged ${esc(blockTypeLabel(it.b.type).toLowerCase())}</span>`);
       rows.push(`<div class="card lg-row ${it.status === 'resolved' ? 'is-done' : ''}" style="--c:${logCat(it.cat).c}" data-note="${it.n.id}" data-bi="${it.bi}">
         <div class="grow"><h3>${esc(it.summary)}</h3><div class="meta">${meta.join('')}</div></div>
         <button class="lg-st st-${it.status}" data-st="1">${LOG_STATUS[it.status]}</button></div>`);
@@ -657,15 +673,17 @@ async function renderLog(spaceId, folderId) {
   $('.list').onclick = async e => {
     const r = e.target.closest('.lg-row'); if (!r) return;
     const n = S.notes.find(x => x.id === r.dataset.note), b = n?.blocks[+r.dataset.bi]; if (!b) return;
-    if (!e.target.closest('[data-st]')) return go('#/note/' + n.id);
-    if (b.type !== 'logitem') return toast('Change the status inside the change request');
-    const v = await menu(b.summary || 'Log item', Object.entries(LOG_STATUS).map(([k, l]) => ({label: (b.status === k ? '● ' : '○ ') + l, value: k})));
-    if (!v || v === b.status) return;
-    b.status = v; logFix(b, 'status'); n.updated = Date.now(); await put('notes', n); rebuildTerms(); renderLog(spaceId, folderId);
+    if (!e.target.closest('[data-st]')) { S.focusBlock = b.id; return go('#/note/' + n.id); }
+    if (b.type === 'changespec') return toast('Change the status inside the change request');
+    const t = b.type === 'logitem' ? b : b.tag; if (!t) return;
+    const v = await menu(b.type === 'logitem' ? b.summary || 'Log item' : blockSummary(b, 60), Object.entries(LOG_STATUS).map(([k, l]) => ({label: (t.status === k ? '● ' : '○ ') + l, value: k})));
+    if (!v || v === t.status) return;
+    if (b.type === 'logitem') { b.status = v; logFix(b, 'status'); } else setTagStatus(t, v);
+    n.updated = Date.now(); await put('notes', n); rebuildTerms(); renderLog(spaceId, folderId);
   };
 }
-function quickLog(spaceId, folderId) {
-  let cat = LF.cat || 'bug';
+function quickLog(spaceId, folderId, preset, after) {
+  let cat = preset || LF.cat || 'bug';
   const chips = () => Object.entries(LOG_CATS).map(([k, d]) => `<button class="chip ${cat === k ? 'on' : ''}" style="--c:${d.c}" data-c="${k}">${d.ic} ${d.label}</button>`).join('');
   sheet(`<h4>Log to “${esc(logScopeName(spaceId, folderId))}”</h4>
     <div class="chips" id="qlCats" style="flex-wrap:wrap;margin-bottom:8px">${chips()}</div>
@@ -681,7 +699,7 @@ function quickLog(spaceId, folderId) {
       let n = S.notes.find(x => x.spaceId === spaceId && (x.folderId || null) === (folderId || null) && /^dev log$/i.test((x.title || '').trim()));
       if (!n) { n = {id: uid(), spaceId, folderId: folderId || null, title: 'Dev log', tags: ['devlog'], pinned: false, priority: 0, due: null, done: false, created: Date.now(), updated: Date.now(), blocks: []}; S.notes.push(n); }
       n.blocks.push(Object.assign(newBlock('logitem'), {cat, summary, area: $('#qlArea', el).value.trim(), priority: +$('#qlPri', el).value}));
-      n.updated = Date.now(); await put('notes', n); rebuildTerms(); close(); toast('Logged ✓'); renderLog(spaceId, folderId);
+      n.updated = Date.now(); await put('notes', n); rebuildTerms(); close(); toast('Logged ✓'); after ? after() : renderLog(spaceId, folderId);
     };
     $('#qlOk', el).onclick = ok; s.onkeydown = e => { if (e.key === 'Enter') ok(); };
   });
@@ -696,7 +714,8 @@ async function logBrief(spaceId, folderId, items) {
     for (const it of g) {
       const b = it.b, extra = [];
       lines.push(`• ${it.summary}${it.priority ? ' [' + PRI[it.priority] + ']' : ''}${it.area ? ' {' + it.area + '}' : ''}${it.status !== 'open' ? ' (' + LOG_STATUS[it.status] + ')' : ''}`);
-      if (!it.cs) { if (b.current) extra.push('Current: ' + b.current); if (b.desired) extra.push('Desired: ' + b.desired); if (b.notes) extra.push('Notes: ' + b.notes); }
+      if (it.tagged) { const d = blockDetail(b).split('\n'); if (d[0].trim() === it.summary) d.shift(); if (d.join('').trim()) extra.push(d.join('\n')); extra.push(`(tagged ${blockTypeLabel(b.type).toLowerCase()} in “${it.n.title || 'Untitled'}”)`); }
+      else if (!it.cs) { if (b.current) extra.push('Current: ' + b.current); if (b.desired) extra.push('Desired: ' + b.desired); if (b.notes) extra.push('Notes: ' + b.notes); }
       else { if (b.before) extra.push('Current: ' + b.before); if (b.why) extra.push('Why: ' + b.why); }
       extra.forEach(x => lines.push('    ' + x.replace(/\n/g, '\n    ')));
     }
@@ -705,6 +724,242 @@ async function logBrief(spaceId, folderId, items) {
   const txt = lines.join('\n').trim();
   if (navigator.share) { try { await navigator.share({title: 'Dev log brief', text: txt}); return; } catch (e) { if (e.name === 'AbortError') return; } }
   try { await navigator.clipboard.writeText(txt); toast('Brief copied'); } catch { sheet(`<h4>Dev log brief</h4><textarea rows="14" readonly style="font-family:var(--mono);font-size:12px">${esc(txt)}</textarea>`); }
+}
+
+/* ---------- v0.3.6: smart menus + block tags ----------
+   Tap ⋮ (or hold) on a block, note card or folder for a menu of the common creates for where you are.
+   Any ordinary block can carry `tag: {cat, status, priority, at, resolved}` using the dev log categories and statuses;
+   tagged blocks show up in the folder Dev log, the Brief and every export alongside logitem blocks. */
+const TAGGABLE = b => !!b && !['logitem', 'changespec', 'divider'].includes(b.type);
+const blockTypeLabel = t => (BLOCK_TYPES.find(x => x.type === t)?.label || t).replace(/^\S+\s/, '');
+function blockSummary(b, max = 90) {
+  let s = '';
+  switch (b.type) {
+    case 'text': case 'heading': case 'code': s = b.content; break;
+    case 'checklist': case 'list': s = (b.items || []).map(i => i.text).find(t => t && t.trim()); break;
+    case 'table': s = (b.rows || []).flat().filter(c => String(c || '').trim()).join(' · '); break;
+    case 'image': s = b.caption || (b.notes || '').replace(/^[\s•\-*]+/gm, '').split('\n').find(l => l.trim()) || 'Screenshot'; break;
+    case 'file': s = b.name; break;
+    default: s = b.summary || b.content || b.type;
+  }
+  s = String(s || '').replace(/\s+/g, ' ').trim();
+  return s.length > max ? s.slice(0, max - 1) + '…' : s;
+}
+function blockDetail(b) { // the whole block as plain text, for the Brief
+  switch (b.type) {
+    case 'text': case 'heading': case 'code': return (b.content || '').trim();
+    case 'checklist': return (b.items || []).filter(i => i.text).map(i => `[${i.done ? 'x' : ' '}] ${i.text}`).join('\n');
+    case 'list': return listAsText(b);
+    case 'table': return (b.rows || []).map(r => r.join(' | ')).join('\n');
+    case 'image': return [b.caption, (b.notes || '').trim()].filter(Boolean).join('\n');
+    case 'file': return 'Attachment: ' + (b.name || 'file');
+    default: return '';
+  }
+}
+function setTag(b, cat) {
+  if (!cat) { delete b.tag; return; }
+  b.tag = Object.assign({status: 'open', priority: 0, at: Date.now(), resolved: null}, b.tag || {}, {cat});
+}
+function setTagStatus(t, st) { t.status = st; t.resolved = st === 'resolved' ? (t.resolved || Date.now()) : null; }
+const tagText = t => `${logCat(t.cat).label} · ${LOG_STATUS[t.status] || 'Open'}${t.priority ? ' · ' + PRI[t.priority] + ' priority' : ''}`;
+function tagPill(b) {
+  const t = b.tag, c = logCat(t.cat);
+  return `<button class="btag ${t.status === 'resolved' ? 'res' : ''}" data-act="tag" style="--tc:${c.c}" aria-label="Change tag"><span class="tdot"></span>${c.ic} ${c.label}<span class="tst st-${t.status || 'open'}" style="border:0">${LOG_STATUS[t.status] || 'Open'}</span>${t.priority ? `<span class="p${t.priority}">${'!'.repeat(t.priority)}</span>` : ''}</button>`;
+}
+
+/* A bottom sheet with sections of chips, a grid of creates, or plain rows. Resolves the chosen item's value. */
+function smartMenu(o) {
+  return new Promise(res => {
+    const secs = o.sections.filter(s => s && s.items.length);
+    const item = (s, it, k) => s.kind === 'grid' ? `<button data-v="${k}" class="${it.cls || ''}"><span class="gi">${esc(it.ic || '')}</span><span>${esc(it.label)}</span></button>`
+      : s.kind === 'chips' ? `<button data-v="${k}" class="chip ${it.on ? 'on' : ''} ${it.cls || ''}" ${it.c ? `style="--c:${it.c}"` : ''}>${it.ic ? esc(it.ic) + ' ' : ''}${esc(it.label)}</button>`
+      : `<button data-v="${k}" class="opt ${it.danger ? 'danger' : ''}">${it.ic ? it.ic + ' ' : ''}${esc(it.label)}</button>`;
+    const html = `<div class="sm-h"><h4>${esc(o.title)}</h4></div>${o.sub ? `<div class="sm-sub">${esc(o.sub)}</div>` : ''}` +
+      secs.map((s, si) => `${s.label ? `<div class="sm-sec">${esc(s.label)}</div>` : ''}<div class="${s.kind === 'grid' ? 'sm-grid' : s.kind === 'chips' ? 'sm-chips' : 'sm-list'}">${s.items.map((it, ii) => item(s, it, si + ':' + ii)).join('')}</div>`).join('');
+    const close = sheet(html, el => el.addEventListener('click', e => {
+      const b = e.target.closest('[data-v]'); if (!b) return;
+      const [si, ii] = b.dataset.v.split(':').map(Number); close(); res(secs[si].items[ii].value);
+    }));
+  });
+}
+const tagChips = (cur, prefix = 'tag:') => Object.entries(LOG_CATS).map(([k, d]) => ({label: d.label, ic: d.ic, c: d.c, on: cur === k, value: prefix + k}));
+const statusChips = (cur, prefix = 'st:') => Object.entries(LOG_STATUS).map(([k, l]) => ({label: l, on: cur === k, cls: 'st-' + k, value: prefix + k}));
+const priChips = (cur, prefix = 'pri:') => PRI.map((p, j) => ({label: j ? '!'.repeat(j) + ' ' + p : 'No priority', on: (cur || 0) === j, value: prefix + j}));
+const addGrid = (types = BLOCK_TYPES) => types.map(t => { const [ic, ...r] = t.label.split(' '); return {ic, label: r.join(' '), value: 'add:' + t.type, cls: t.type === 'logitem' ? 'hot' : ''}; });
+
+/* Hold-to-open: ~½ s press, cancelled by moving or scrolling. Right-click does the same on a computer. */
+const HOLD = {h: null, eatClick: false, at: 0};
+function holdCancel() { const h = HOLD.h; if (!h) return; clearTimeout(h.t); clearTimeout(h.t2); h.el.classList.remove('holding'); HOLD.h = null; }
+document.addEventListener('pointermove', e => { const h = HOLD.h; if (h && Math.hypot(e.clientX - h.x, e.clientY - h.y) > 10) holdCancel(); }, true);
+document.addEventListener('pointerup', () => { holdCancel(); if (HOLD.eatClick) { HOLD.eatClick = false; HOLD.at = Date.now(); } }, true);
+document.addEventListener('pointercancel', () => { holdCancel(); HOLD.eatClick = false; }, true);
+window.addEventListener('scroll', holdCancel, {passive: true, capture: true});
+document.addEventListener('click', e => { if (Date.now() - HOLD.at < 450) { HOLD.at = 0; e.stopPropagation(); e.preventDefault(); } }, true);
+function onHold(root, sel, fn, skip) {
+  const target = e => { const el = e.target.closest?.(sel); return el && root.contains(el) && !(skip && e.target.closest(skip)) ? el : null; };
+  root.addEventListener('pointerdown', e => {
+    if (e.button > 0) return; const el = target(e); if (!el) return;
+    holdCancel();
+    const h = HOLD.h = {el, x: e.clientX, y: e.clientY};
+    h.t2 = setTimeout(() => el.classList.add('holding'), 140);
+    h.t = setTimeout(() => {
+      holdCancel(); HOLD.eatClick = true; navigator.vibrate?.(15);
+      if (document.activeElement && el.contains(document.activeElement)) document.activeElement.blur();
+      fn(el);
+    }, 500);
+  });
+  root.addEventListener('contextmenu', e => {
+    const el = target(e); if (!el) return;
+    e.preventDefault(); if (HOLD.eatClick || Date.now() - HOLD.at < 800) return; // the touch hold already opened it
+    holdCancel(); fn(el);
+  });
+}
+
+/* --- block menu: tag it, add something below it, move / copy / delete --- */
+async function blockMenu(i, tagOnly) {
+  const b = N.blocks[i]; if (!b) return;
+  const sections = [];
+  if (b.type === 'logitem') sections.push({label: 'Log type', kind: 'chips', items: tagChips(b.cat, 'lcat:')}, {label: 'Status', kind: 'chips', items: statusChips(b.status, 'lst:')});
+  else if (TAGGABLE(b)) {
+    sections.push({label: b.tag ? 'Tagged as' : 'Tag this block', kind: 'chips', items: [...tagChips(b.tag?.cat), ...(b.tag ? [{label: '✕ Remove tag', value: 'untag'}] : [])]});
+    if (b.tag) sections.push({label: 'Status', kind: 'chips', items: statusChips(b.tag.status)}, {label: 'Priority', kind: 'chips', items: priChips(b.tag.priority)});
+  }
+  if (!tagOnly) {
+    sections.push({label: 'Add below', kind: 'grid', items: addGrid()});
+    const acts = [];
+    if (i > 0) acts.push({label: '↑ Up', value: 'up'}, {label: '⤒ Top', value: 'top'});
+    if (i < N.blocks.length - 1) acts.push({label: '↓ Down', value: 'down'}, {label: '⤓ Bottom', value: 'bottom'});
+    sections.push({label: 'Move', kind: 'chips', items: acts});
+    const more = [{label: 'Duplicate block', ic: '⧉', value: 'dup'}];
+    if (b.type === 'table') more.push({label: 'Copy table as CSV', ic: '⧉', value: 'csv'});
+    if (b.type === 'list') more.push({label: 'Copy list as text', ic: '⧉', value: 'ltxt'});
+    if (b.type === 'image') more.push({label: 'Save image', ic: '⬇', value: 'save'});
+    more.push({label: 'Delete block', ic: '🗑', value: 'del', danger: true});
+    sections.push({kind: 'list', items: more});
+  }
+  const sub = b.type === 'logitem' ? (b.summary || 'Log item') : blockSummary(b, 60);
+  const v = await smartMenu({title: tagOnly ? 'Tag' : blockTypeLabel(b.type) + ' block', sub, sections});
+  if (!v) return;
+  const [k, arg] = v.split(':');
+  if (k === 'tag') { const fresh = !b.tag; setTag(b, arg); if (fresh) toast(`Tagged ${logCat(arg).label} — it's in this folder's Dev log`); }
+  else if (k === 'untag') setTag(b, null);
+  else if (k === 'st') setTagStatus(b.tag, arg);
+  else if (k === 'pri') b.tag.priority = +arg;
+  else if (k === 'lcat') b.cat = arg;
+  else if (k === 'lst') { b.status = arg; logFix(b, 'status'); }
+  else if (k === 'add') return addBlock(arg, i + 1);
+  else if (['up', 'down', 'top', 'bottom'].includes(k)) return moveBlock(i, k === 'up' || k === 'top' ? -1 : 1, k === 'top' || k === 'bottom');
+  else if (k === 'dup') { const c = JSON.parse(JSON.stringify(b)); c.id = uid(); if (c.tag) c.tag.at = Date.now(); N.blocks.splice(i + 1, 0, c); }
+  else if (k === 'ltxt') { await navigator.clipboard?.writeText(listAsText(b)); toast('Copied list'); return; }
+  else if (k === 'csv') { const csv = b.rows.map(r => r.map(c => /[",\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c).join(',')).join('\n'); await navigator.clipboard?.writeText(csv); toast('Copied CSV'); return; }
+  else if (k === 'save') { const l = document.createElement('a'); l.href = await attURL(b.attId); l.download = 'image'; l.click(); return; }
+  else if (k === 'del') {
+    if (b.attId && !N.blocks.some((x, j) => j !== i && x.attId === b.attId)) { await del('attachments', b.attId); S.urlCache.delete(b.attId); }
+    N.blocks.splice(i, 1);
+    if (!N.blocks.length) N.blocks.push(newBlock('text'));
+  }
+  touch(); renderBlocks();
+}
+
+/* --- note menu: from the editor's ⋯ (n = the open note) or by holding a note card in a list --- */
+async function noteMenu(n) {
+  const inEd = !n || n === N; n = n || N; if (!n) return;
+  const where = folderById(n.folderId)?.name || spaceById(n.spaceId).name;
+  const tagged = (n.blocks || []).map((b, bi) => ({b, bi})).filter(x => x.b.type === 'logitem' || x.b.tag?.cat);
+  const quick = [{ic: '🐞', label: 'Log bug', value: 'log:bug', cls: 'hot'}, {ic: '✨', label: 'Log feature', value: 'log:feat'}, {ic: '☑️', label: 'Log task', value: 'log:task'},
+    ...addGrid(BLOCK_TYPES.filter(t => ['text', 'checklist', 'list', inEd ? 'image' : 'heading', 'table'].includes(t.type)))];
+  const v = await smartMenu({title: n.title || 'Untitled', sub: inEd ? 'Adds go below the block you were in' : 'Adds go to the end of the note', sections: [
+    {label: 'Add to this note', kind: 'grid', items: quick},
+    tagged.length ? {label: `Tagged here · ${tagged.length}`, kind: 'list', items: tagged.slice(0, 8).map(x => { const c = logCat(x.b.type === 'logitem' ? x.b.cat : x.b.tag.cat); const st = x.b.type === 'logitem' ? x.b.status : x.b.tag.status;
+      return {ic: c.ic, label: `${x.b.type === 'logitem' ? x.b.summary || 'Log item' : blockSummary(x.b, 50)} · ${LOG_STATUS[st] || 'Open'}`, value: 'jump:' + x.bi}; })} : null,
+    {label: `In ${where}`, kind: 'grid', items: [{ic: '📝', label: 'New note', value: 'new'}, {ic: '🐛', label: 'Dev log', value: 'devlog'}, {ic: '⇩', label: 'Export PDF', value: 'pdf'}]},
+    {kind: 'list', items: [
+      ...(inEd ? [] : [{ic: n.pinned ? '📍' : '📌', label: n.pinned ? 'Unpin' : 'Pin', value: 'pin'}]),
+      {ic: '📁', label: 'Move to folder…', value: 'move'}, {ic: '⧉', label: 'Duplicate note', value: 'dup'},
+      {ic: '⇪', label: 'Share / copy as text', value: 'share'}, {ic: '🗑', label: 'Delete note', value: 'del', danger: true}]},
+  ]});
+  if (!v) return;
+  const [k, arg] = v.split(':');
+  if (k === 'log' || k === 'add') {
+    const add = {type: k === 'log' ? 'logitem' : arg, preset: k === 'log' ? {cat: arg} : null};
+    if (!inEd) { S.pendingAdd = add; return go('#/note/' + n.id); } // added once the note is open
+    const ai = N.blocks.findIndex(x => x.id === S.actBlock);
+    return addBlock(add.type, ai > -1 ? ai + 1 : N.blocks.length, add.preset);
+  }
+  if (k === 'jump') { S.focusBlock = n.blocks[+arg]?.id; return inEd ? flashBlock() : go('#/note/' + n.id); }
+  if (k === 'new') { if (inEd) await saveNow(); return newNote(n.spaceId, n.folderId || null); }
+  if (k === 'devlog') { if (inEd) await saveNow(); return go(logHash(n.spaceId, n.folderId)); }
+  if (k === 'pdf') { if (inEd) await saveNow(); return exportPdfDialog({kind: 'note', id: n.id}); }
+  if (k === 'pin') { n.pinned = !n.pinned; await put('notes', n); return route(); }
+  if (k === 'move') { if (inEd) return moveNote(); const r = await pickFolder(n.spaceId); if (r) { n.folderId = r.folderId; n.updated = Date.now(); await put('notes', n); route(); } return; }
+  if (k === 'dup') {
+    if (inEd) await saveNow();
+    const c = JSON.parse(JSON.stringify(n)); c.id = uid(); c.title = (c.title || 'Untitled') + ' (copy)'; c.created = c.updated = Date.now();
+    c.blocks.forEach(b => b.id = uid());
+    await put('notes', c); S.notes.push(c); toast('Duplicated'); return inEd ? go('#/note/' + c.id) : route();
+  }
+  if (k === 'share') {
+    const txt = noteAsText(n);
+    if (navigator.share) { try { await navigator.share({title: n.title, text: txt}); } catch {} }
+    else { await navigator.clipboard?.writeText(txt); toast('Copied to clipboard'); }
+    return;
+  }
+  if (k === 'del' && await confirmBox('Delete this note?')) {
+    const atts = await req(tx('attachments').index('noteId').getAllKeys(n.id));
+    for (const a of atts) await del('attachments', a);
+    await del('notes', n.id); await tomb('note', n.id); S.notes = S.notes.filter(x => x.id !== n.id); if (inEd) N = null; rebuildTerms();
+    return inEd ? go(S.lastList || '#/') : route();
+  }
+}
+// After jumping from the Dev log (or the note menu), scroll to the tagged block and flash it.
+function flashBlock() {
+  const id = S.focusBlock; S.focusBlock = null; if (!id || !N) return;
+  const i = N.blocks.findIndex(b => b.id === id); const el = $(`#blocks .block[data-i="${i}"]`); if (!el) return;
+  el.scrollIntoView({block: 'center'}); setActBlock(el);
+  el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+}
+
+/* --- folder menu (⋮ or hold a folder) and the "create here" menu (hold the + button) --- */
+const logGrid = () => [['bug', 'hot'], ['feat'], ['idea'], ['task']].map(([k, cls]) => ({ic: LOG_CATS[k].ic, label: LOG_CATS[k].label, value: 'log:' + k, cls}));
+async function createHere(spaceId, folderId, k, arg) {
+  if (k === 'note') return newNote(spaceId, folderId, arg);
+  if (k === 'sub') { const f = await createFolder(spaceId, folderId); if (f) route(); return; }
+  if (k === 'log') return quickLog(spaceId, folderId, arg, () => route());
+}
+async function folderMenu(id) {
+  const f = folderById(id); if (!f) return;
+  const ids = descendantIds(f.id), open = logItems(f.spaceId, f.id).filter(it => it.status !== 'resolved').length;
+  const v = await smartMenu({title: '📁 ' + f.name, sub: `${((c) => c + (c === 1 ? ' note' : ' notes'))(S.notes.filter(n => ids.includes(n.folderId)).length)}${open ? ` · ${open} open log items` : ''}`, sections: [
+    {label: 'Create in this folder', kind: 'grid', items: [{ic: '📝', label: 'Note', value: 'note'}, {ic: '☑', label: 'Checklist note', value: 'note:checklist'}, {ic: '📁', label: 'Subfolder', value: 'sub'}, ...logGrid()]},
+    {label: 'Open', kind: 'grid', items: [{ic: '📂', label: 'Folder', value: 'open'}, {ic: '🐛', label: 'Dev log', value: 'devlog'}, {ic: '⇩', label: 'Export PDF', value: 'pdf'}]},
+    {kind: 'list', items: [{ic: '✎', label: 'Rename', value: 'rename'}, {ic: '↪', label: 'Move…', value: 'move'}, {ic: '🗑', label: 'Delete folder', value: 'del', danger: true}]},
+  ]});
+  if (!v) return;
+  const [k, arg] = v.split(':');
+  if (k === 'note' || k === 'sub' || k === 'log') return createHere(f.spaceId, f.id, k, arg);
+  if (k === 'open') return go('#/f/' + f.id);
+  if (k === 'devlog') return go(logHash(f.spaceId, f.id));
+  if (k === 'pdf') return exportPdfDialog({kind: 'folder', id});
+  if (k === 'rename') { const n = await promptBox('Rename folder', f.name); if (n) { f.name = n; f.updated = Date.now(); await put('folders', f); } }
+  if (k === 'move') { const r = await pickFolder(f.spaceId, descendantIds(f.id), 'Move “' + f.name + '” into…'); if (r) { f.parentId = r.folderId; f.updated = Date.now(); await put('folders', f); } }
+  if (k === 'del' && await confirmBox('Delete “' + f.name + '”? Its notes and subfolders move up one level.', 'Delete folder')) {
+    for (const c of S.folders.filter(x => x.parentId === f.id)) { c.parentId = f.parentId || null; await put('folders', c); }
+    for (const n of S.notes.filter(x => x.folderId === f.id)) { n.folderId = f.parentId || null; await put('notes', n); }
+    await del('folders', f.id); await tomb('folder', f.id); S.folders = S.folders.filter(x => x.id !== f.id);
+    if (S.folder === f.id) { S.folder = f.parentId || null; return go(S.folder ? '#/f/' + S.folder : '#/'); }
+  }
+  route();
+}
+async function createMenu() {
+  const inSpace = isSpace(S.space), spaceId = inSpace ? S.space : S.spaces[0].id, folderId = inSpace ? S.folder : null;
+  const where = folderId ? folderById(folderId).name : spaceById(spaceId).name;
+  const v = await smartMenu({title: 'Create in ' + where, sections: [
+    {kind: 'grid', items: [{ic: '📝', label: 'Note', value: 'note'}, {ic: '☑', label: 'Checklist note', value: 'note:checklist'}, ...(inSpace ? [{ic: '📁', label: folderId ? 'Subfolder' : 'Folder', value: 'sub'}] : [])]},
+    inSpace ? {label: 'Log to this folder\'s Dev log', kind: 'grid', items: logGrid()} : null,
+  ]});
+  if (!v) return;
+  const [k, arg] = v.split(':');
+  createHere(spaceId, folderId, k, arg);
 }
 
 /* ---------- Routing ---------- */
@@ -749,8 +1004,8 @@ async function cardHTML(n, ex, showPath = true) {
   if (files) meta.push(`<span>📎 ${files}</span>`);
   const cs = (n.blocks || []).filter(b => b.type === 'changespec').length;
   if (cs) meta.push(`<span>🎨 ${cs}</span>`);
-  const lo = (n.blocks || []).filter(b => b.type === 'logitem' && b.status !== 'resolved').length;
-  if (lo) meta.push(`<span title="Open log items">🐛 ${lo}</span>`);
+  const lo = (n.blocks || []).filter(b => b.type === 'logitem' ? b.status !== 'resolved' : b.tag?.cat && TAGGABLE(b) && b.tag.status !== 'resolved').length;
+  if (lo) meta.push(`<span title="Open log items and tagged blocks">🐛 ${lo}</span>`);
   return `<div class="card ${n.done ? 'is-done' : ''}" style="--c:${sp.color}" data-id="${n.id}">
     <div class="grow"><h3>${n.pinned ? '📌 ' : ''}${esc(n.title || 'Untitled')}</h3>
     <p>${ex ?? excerpt(n)}</p>
@@ -808,11 +1063,14 @@ async function renderList() {
     const c = e.target.closest('.card'); if (c) go('#/note/' + c.dataset.id);
   };
   $('#fab').onclick = newNote;
+  // v0.3.6: hold a note or folder for its menu; hold + for everything you can create here
+  onHold($('.list'), '.card, .folder', el => el.dataset.folder ? folderMenu(el.dataset.folder) : noteMenu(S.notes.find(n => n.id === el.dataset.id)), '[data-fmenu]');
+  onHold($('#fab'), '#fab', () => createMenu());
 }
-async function newNote() {
-  const inSpace = isSpace(S.space);
-  const n = {id: uid(), spaceId: inSpace ? S.space : S.spaces[0].id, folderId: inSpace ? S.folder : null, title: '', tags: [], pinned: false,
-    priority: 0, due: null, done: false, created: Date.now(), updated: Date.now(), blocks: [{id: uid(), type: 'text', content: ''}]};
+async function newNote(spaceId, folderId, firstType) {
+  if (typeof spaceId !== 'string') { const inSpace = isSpace(S.space); spaceId = inSpace ? S.space : S.spaces[0].id; folderId = inSpace ? S.folder : null; }
+  const n = {id: uid(), spaceId, folderId: folderId || null, title: '', tags: [], pinned: false,
+    priority: 0, due: null, done: false, created: Date.now(), updated: Date.now(), blocks: [newBlock(firstType && firstType !== 'image' && firstType !== 'file' ? firstType : 'text')]};
   await put('notes', n); S.notes.push(n);
   go('#/note/' + n.id);
   setTimeout(() => $('.ed-title')?.focus(), 50);
@@ -827,7 +1085,7 @@ function renderSearch() {
     <input id="q" class="grow" placeholder="Search all notes…" value="${esc(SF.q)}" autocomplete="off" enterkeyhint="search"></div>
     <div class="chips" id="sSpace">${spaceChips(SF.space)}</div>
     <div class="row" style="padding-top:6px">
-      <select id="sType" class="grow"><option value="">Anything</option>${[['due', 'Has open due date'], ['overdue', 'Overdue'], ['high', 'High priority'], ['checklist', 'Has checklist'], ['list', 'Has list'], ['table', 'Has table'], ['image', 'Has image'], ['file', 'Has attachment'], ['code', 'Has code'], ['changespec', 'Has change request'], ['logitem', 'Has log item']].map(([v, l]) => `<option ${SF.type === v ? 'selected' : ''} value="${v}">${l}</option>`).join('')}</select>
+      <select id="sType" class="grow"><option value="">Anything</option>${[['due', 'Has open due date'], ['overdue', 'Overdue'], ['high', 'High priority'], ['checklist', 'Has checklist'], ['list', 'Has list'], ['table', 'Has table'], ['image', 'Has image'], ['file', 'Has attachment'], ['code', 'Has code'], ['changespec', 'Has change request'], ['logitem', 'Has log item'], ['tagged', 'Has tagged block']].map(([v, l]) => `<option ${SF.type === v ? 'selected' : ''} value="${v}">${l}</option>`).join('')}</select>
       <select id="sTag" class="grow"><option value="">Any tag</option>${allTags.map(t => `<option ${SF.tag === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
     </div></div>
   <div class="list" id="results"></div>`;
@@ -900,7 +1158,7 @@ async function renderEditor(id) {
   </div>`;
   $('#bBack').onclick = async () => { await saveNow(); go(S.lastList || '#/'); };
   $('#bPin').onclick = () => { N.pinned = !N.pinned; $('#bPin').textContent = N.pinned ? '📌' : '📍'; touch(); };
-  $('#bMore').onclick = noteMenu;
+  $('#bMore').onclick = () => noteMenu();
   const t = $('.ed-title');
   t.oninput = () => { N.title = t.value; touch(); };
   t.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('#blocks textarea, #blocks input')?.focus(); } };
@@ -917,6 +1175,8 @@ async function renderEditor(id) {
   $('#addbar').onpointerdown = e => { if (e.target.closest('[data-add]')) e.preventDefault(); }; // keep focus (and the active block) while tapping
   $('#addbar').onclick = e => { const b = e.target.closest('[data-add]'); if (!b) return; const i = N.blocks.findIndex(x => x.id === S.actBlock); addBlock(b.dataset.add, i > -1 ? i + 1 : undefined); };
   await renderBlocks();
+  if (S.focusBlock) flashBlock();
+  if (S.pendingAdd) { const p = S.pendingAdd; S.pendingAdd = null; await addBlock(p.type, N.blocks.length, p.preset); }
 }
 function renderTags() {
   const box = $('#tagbox');
@@ -928,7 +1188,7 @@ function renderTags() {
   inp.onkeydown = e => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); if (inp.value.trim()) commit(); } };
   inp.onblur = () => setTimeout(() => { if (inp.isConnected && inp.value.trim()) commit(); }, 150);
 }
-async function addBlock(type, at) {
+async function addBlock(type, at, preset) {
   const idx = at ?? N.blocks.length;
   if (type === 'image' || type === 'file') {
     const files = await pickFile(type === 'image' ? 'image/*' : '');
@@ -940,7 +1200,7 @@ async function addBlock(type, at) {
       N.blocks.splice(i++, 0, isImg && type === 'image' ? {id: uid(), type: 'image', attId: a.id, caption: ''} : {id: uid(), type: 'file', attId: a.id, name: a.name, size: a.size, mime: a.mime});
     }
   } else {
-    N.blocks.splice(idx, 0, newBlock(type));
+    N.blocks.splice(idx, 0, Object.assign(newBlock(type), preset || {}));
   }
   touch(); await renderBlocks();
   focusNewBlock(idx);
@@ -1010,7 +1270,8 @@ async function renderBlocks() {
       default: // block types added later (e.g. by the design tool) are preserved untouched
         inner = `<div class="unk muted">Block type “${esc(b.type)}” isn't supported in this version — it's kept as-is.<pre>${esc(JSON.stringify(b, null, 1).slice(0, 600))}</pre></div>`;
     }
-    return `<div class="block b-${b.type}${b.id === S.actBlock ? ' act' : ''}" data-i="${i}">${inner}<button class="bmenu" data-act="menu" aria-label="Block menu">⋮</button>` +
+    const tg = b.tag?.cat && TAGGABLE(b);
+    return `<div class="block b-${b.type}${b.id === S.actBlock ? ' act' : ''}${tg ? ' tagged' : ''}" data-i="${i}"${tg ? ` style="--tc:${logCat(b.tag.cat).c}"` : ''}>${tg ? tagPill(b) : ''}${inner}<button class="bmenu" data-act="menu" aria-label="Block menu">⋮</button>` +
       `<button class="bmv b-up" data-mv="-1" aria-label="Move up (hold: to top)" ${i === 0 ? 'disabled' : ''}>↑</button><button class="bmv b-dn" data-mv="1" aria-label="Move down (hold: to bottom)" ${i === N.blocks.length - 1 ? 'disabled' : ''}>↓</button></div>`;
   }));
   wrap.innerHTML = html.join('');
@@ -1097,10 +1358,9 @@ function listInner(b) {
       (n ? `<button class="lr-more" data-act="ltog" aria-label="Show ${n} hidden">+${n}</button>` : '') + `</div>`;
   }).join('');
   const nest = b.items.some((_, j) => listKids(b.items, j));
-  return `<div class="lst"><div class="lst-tools">
+  return `<div class="lst"><div class="lst-items">${rows}</div><div class="lst-foot"><button class="mini" data-act="ladd">+ item</button><div class="lst-tools">
       <select data-k="style" aria-label="List style">${Object.entries(LIST_STYLES).map(([k, s]) => `<option value="${k}" ${b.style === k ? 'selected' : ''}>${s.label}</option>`).join('')}</select>
-      ${nest ? `<button data-act="lexp">▾ Expand all</button><button data-act="lcol">▸ Collapse all</button>` : ''}</div>
-    <div class="lst-items">${rows}</div><button class="mini" data-act="ladd">+ item</button></div>`;
+      ${nest ? `<button data-act="lexp">▾ All</button><button data-act="lcol">▸ All</button>` : ''}</div></div></div>`;
 }
 // Redraw just this list (keeps the keyboard up) and put the cursor back.
 function rerenderList(bEl, focusJ, caret) {
@@ -1116,6 +1376,25 @@ function rerenderList(bEl, focusJ, caret) {
   const p = Math.min(caret ?? t.value.length, t.value.length); t.setSelectionRange(p, p);
   const r = t.getBoundingClientRect(), vv = window.visualViewport, h = vv ? vv.height : innerHeight;
   if (r.top < 100 || r.bottom > h - 60) t.scrollIntoView({block: 'center', behavior: 'smooth'});
+}
+// v0.3.5: leave the list (Enter on an empty top-level item, or "Exit list" on the bar). Drops that empty item and
+// continues in the text block below, reusing an empty one if it's already there.
+function listExit(bEl, j) {
+  const i = +bEl.dataset.i, b = N.blocks[i];
+  keepKeyboard(); // iOS only lets the keyboard move to a field focused during the tap, so hold it on a stand-in first
+  if (j != null && !b.items[j]?.text.trim() && b.items.length > 1) { b.items.splice(j, 1); listFix(b); touch(); }
+  const nx = N.blocks[i + 1];
+  if (nx?.type === 'text' && !(nx.content || '').trim()) { S.actBlock = nx.id; return renderBlocks().then(() => focusNewBlock(i + 1)); }
+  return addBlock('text', i + 1);
+}
+// A stand-in field that holds the iPhone keyboard open while the real one is being drawn; focusing anything else removes it.
+function keepKeyboard() {
+  if (!isIOS) return;
+  const k = document.createElement('input');
+  k.setAttribute('aria-hidden', 'true'); k.style.cssText = 'position:fixed;top:40%;left:0;width:1px;height:1px;opacity:0;font-size:16px;padding:0;border:0';
+  document.body.appendChild(k); k.focus({preventScroll: true});
+  const drop = () => k.remove();
+  k.addEventListener('blur', drop); setTimeout(drop, 1500);
 }
 // Indent / outdent / move an item together with its children.
 function listOp(bEl, j, op, caret) {
@@ -1151,10 +1430,7 @@ function listKey(e, el) {
     e.preventDefault();
     if (!el.value.trim()) {
       if (it.level > 0) return listOp(bEl, j, 'out', 0); // empty nested item: step out a level
-      if (j === b.items.length - 1) { // empty last item: leave the list and keep writing below it
-        if (b.items.length > 1) { b.items.splice(j, 1); rerenderList(bEl); }
-        return addBlock('text', +bEl.dataset.i + 1);
-      }
+      return listExit(bEl, j); // empty top-level item: leave the list and keep writing below it
     }
     if (p === 0 && el.value) { b.items.splice(j, 0, {text: '', level: it.level}); return rerenderList(bEl, j + 1, 0); }
     const after = el.value.slice(q); it.text = el.value.slice(0, p);
@@ -1225,6 +1501,8 @@ function wireBlocks(wrap) {
       const im = e.target; if (im.tagName !== 'IMG' || !im.parentElement?.classList.contains('img-block')) return;
       im.parentElement.classList.toggle('tall', im.naturalHeight / im.naturalWidth > 1.25);
     }, true);
+    // v0.3.6: hold a block (anywhere but the field you're typing in) for its menu
+    onHold(wrap, '.block', el => blockMenu(+el.dataset.i), 'select,button:not(.bmenu),input[type=checkbox],textarea:focus,input:focus,.lr-tog,.lst-tools,.nextshot');
     wrap.addEventListener('focusout', e => {
       const el = e.target; if (el.dataset?.k !== 'notes') return;
       if (/^\s*[•\-*]?\s*$/.test(el.value) && el.value) { el.value = ''; el.dispatchEvent(new Event('input', {bubbles: true})); }
@@ -1291,6 +1569,7 @@ function wireBlocks(wrap) {
       case 'ladd': { const bEl = a.closest('.block'); b.items.push({text: '', level: 0}); listFix(b); return rerenderList(bEl, b.items.length - 1); }
       case 'nextshot': return addBlock('image', i + 1);
       case 'menu': return blockMenu(i);
+      case 'tag': return blockMenu(i, true);
       case 'ckadd': b.items.push({text: '', done: false}); break;
       case 'addrow': b.rows.push(b.rows[0].map(() => '')); break;
       case 'addcol': b.rows.forEach((r, ri) => r.push(ri ? '' : 'Column ' + (r.length + 1))); break;
@@ -1301,57 +1580,6 @@ function wireBlocks(wrap) {
     }
     touch(); renderBlocks();
   };
-}
-async function blockMenu(i) {
-  const b = N.blocks[i];
-  const opts = [];
-  if (i > 0) opts.push({label: '↑ Move up', value: 'up'}, {label: '⤒ Move to top', value: 'top'});
-  if (i < N.blocks.length - 1) opts.push({label: '↓ Move down', value: 'down'}, {label: '⤓ Move to bottom', value: 'bottom'});
-  opts.push({label: '＋ Insert block below', value: 'insert'});
-  if (b.type === 'table') opts.push({label: '⧉ Copy table as CSV', value: 'csv'});
-  if (b.type === 'list') opts.push({label: '⧉ Copy list as text', value: 'ltxt'});
-  if (b.type === 'image') opts.push({label: '⬇ Save image', value: 'save'});
-  opts.push({label: '🗑 Delete block', value: 'del', danger: true});
-  const v = await menu('Block', opts);
-  if (!v) return;
-  if (v === 'up' || v === 'down' || v === 'top' || v === 'bottom') return moveBlock(i, v === 'up' || v === 'top' ? -1 : 1, v === 'top' || v === 'bottom');
-  if (v === 'insert') { const t = await menu('Insert', BLOCK_TYPES.map(t => ({label: t.label, value: t.type}))); if (t) return addBlock(t, i + 1); return; }
-  if (v === 'ltxt') { await navigator.clipboard?.writeText(listAsText(b)); toast('Copied list'); return; }
-  if (v === 'csv') { const csv = b.rows.map(r => r.map(c => /[",\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c).join(',')).join('\n'); await navigator.clipboard?.writeText(csv); toast('Copied CSV'); return; }
-  if (v === 'save') { const l = document.createElement('a'); l.href = await attURL(b.attId); l.download = 'image'; l.click(); return; }
-  if (v === 'del') {
-    if (b.attId && !N.blocks.some((x, k) => k !== i && x.attId === b.attId)) { await del('attachments', b.attId); S.urlCache.delete(b.attId); }
-    N.blocks.splice(i, 1);
-    if (!N.blocks.length) N.blocks.push(newBlock('text'));
-  }
-  touch(); renderBlocks();
-}
-async function noteMenu() {
-  const v = await menu(N.title || 'Untitled', [
-    {label: '📁 Move to folder…', value: 'move'},
-    {label: '⧉ Duplicate note', value: 'dup'},
-    {label: '⇪ Share / copy as text', value: 'share'},
-    {label: '⇩ Export PDF…', value: 'pdf'},
-    {label: '🗑 Delete note', value: 'del', danger: true},
-  ]);
-  if (v === 'move') return moveNote();
-  if (v === 'pdf') return exportPdfDialog({kind: 'note', id: N.id});
-  if (v === 'dup') {
-    await saveNow();
-    const c = JSON.parse(JSON.stringify(N)); c.id = uid(); c.title = (c.title || 'Untitled') + ' (copy)'; c.created = c.updated = Date.now();
-    c.blocks.forEach(b => b.id = uid());
-    await put('notes', c); S.notes.push(c); go('#/note/' + c.id); toast('Duplicated');
-  }
-  if (v === 'share') {
-    const txt = noteAsText(N);
-    if (navigator.share) { try { await navigator.share({title: N.title, text: txt}); } catch {} }
-    else { await navigator.clipboard?.writeText(txt); toast('Copied to clipboard'); }
-  }
-  if (v === 'del' && await confirmBox('Delete this note?')) {
-    const atts = await req(tx('attachments').index('noteId').getAllKeys(N.id));
-    for (const k of atts) await del('attachments', k);
-    await del('notes', N.id); await tomb('note', N.id); S.notes = S.notes.filter(n => n.id !== N.id); N = null; rebuildTerms(); go(S.lastList || '#/');
-  }
 }
 async function moveNote() {
   const r = await pickFolder(N.spaceId);
@@ -1366,6 +1594,8 @@ function noteAsText(n) {
   out.push(info.join(' · '));
   if (n.tags?.length) out.push(n.tags.map(t => '#' + t).join(' '));
   for (const b of n.blocks) {
+    const before = out.length;
+    if (b.tag?.cat && TAGGABLE(b)) out.push(`[${tagText(b.tag)}]`); // v0.3.6: tag line just above the tagged block
     if (b.type === 'text') out.push(b.content);
     if (b.type === 'heading') out.push('## ' + b.content);
     if (b.type === 'code') out.push('```\n' + b.content + '\n```');
@@ -1376,6 +1606,8 @@ function noteAsText(n) {
     if (b.type === 'image') out.push(`[image${b.caption ? ': ' + b.caption : ''}]` + (b.notes?.trim() ? '\n' + b.notes.trim() : ''));
     if (b.type === 'file') out.push(`[attachment: ${b.name}]`);
     if (b.type === 'logitem') out.push(`### ${logCat(b.cat).label}: ${b.summary || ''} (${LOG_STATUS[b.status] || 'Open'}${b.priority ? ', ' + PRI[b.priority] + ' priority' : ''})` + [['Screen/file', b.area], ['Current', b.current], ['Desired', b.desired], ['Notes', b.notes]].filter(x => x[1]).map(([k, v]) => `\n- ${k}: ${v}`).join(''));
+    if (out.length > before + 1 && b.tag?.cat && TAGGABLE(b)) { const tl = out.splice(before, 1)[0]; out[before] = tl + '\n' + out[before]; }
+    else if (out.length === before + 1 && b.tag?.cat && TAGGABLE(b)) out.pop();
     if (b.type === 'changespec') out.push(`### Change request (${b.status})\n- Project: ${b.project || ''}\n- Screen/file: ${b.target || ''}\n- Element: ${b.element || ''}\n- Current: ${b.before || ''}\n- Proposed: ${b.after || ''}\n- Why: ${b.why || ''}`);
   }
   return out.filter(Boolean).join('\n\n');
@@ -1429,7 +1661,7 @@ function updateSuggest(el) {
   const lt = el.dataset.lt != null;
   if (!items.length && !lt) return hideSuggest();
   sugTarget = el;
-  sug.innerHTML = (lt ? [['out', '⇤', 'Outdent'], ['in', '⇥', 'Indent'], ['up', '↑', 'Move item up'], ['down', '↓', 'Move item down']].map(([o, l, t]) => `<button class="ltool" data-lop="${o}" aria-label="${t}" title="${t}">${l}</button>`).join('') + (items.length ? '<span class="lsep"></span>' : '') : '') +
+  sug.innerHTML = (lt ? [['out', '⇤', 'Outdent'], ['in', '⇥', 'Indent'], ['up', '↑', 'Move item up'], ['down', '↓', 'Move item down'], ['exit', '↵ Exit', 'Leave the list'], ['done', '⌄ Done', 'Hide keyboard']].map(([o, l, t]) => `<button class="ltool${l.length > 2 ? ' wide' : ''}" data-lop="${o}" aria-label="${t}" title="${t}">${l}</button>`).join('') + (items.length ? '<span class="lsep"></span>' : '') : '') +
     items.map((it, i) => `<button class="${it.kind === 'snip' ? 'snip' : ''}" data-i="${i}">${esc(it.label)}</button>`).join('');
   sug._items = items;
   const wasHidden = sug.classList.contains('hidden');
@@ -1463,7 +1695,12 @@ function insertAt(el, start, end, text) {
 sug.addEventListener('pointerdown', e => e.preventDefault()); // keep keyboard open
 sug.addEventListener('click', e => {
   const lop = e.target.closest('[data-lop]');
-  if (lop) { const t = sugTarget; if (t?.isConnected && t.dataset.lt != null) listOp(t.closest('.block'), +t.dataset.lt, lop.dataset.lop, t.selectionStart); return; }
+  if (lop) {
+    const t = sugTarget, o = lop.dataset.lop; if (!t?.isConnected || t.dataset.lt == null) return;
+    if (o === 'done') { t.blur(); hideSuggest(); return; }
+    if (o === 'exit') return listExit(t.closest('.block'), +t.dataset.lt);
+    listOp(t.closest('.block'), +t.dataset.lt, o, t.selectionStart); return;
+  }
   const b = e.target.closest('[data-i]'); if (!b || !sugTarget) return;
   const it = sug._items[+b.dataset.i], el = sugTarget;
   if (it.kind === 'tag') { el.value = it.val; el.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})); return; }
@@ -1483,6 +1720,18 @@ document.addEventListener('input', e => {
   updateSuggest(el);
 });
 document.addEventListener('focusin', e => updateSuggest(e.target));
+// v0.3.5: tapping blank space (or Esc) puts the keyboard away. iOS doesn't do this on its own, which left you stuck in a field.
+const FIELDISH = 'input,textarea,select,button,label,a,[data-act],#suggest,.sheet,.sheet-bg,.viewer';
+let downOnField = false; // a tap that started on a field counts as on it, even if the layout moved under the finger
+document.addEventListener('pointerdown', e => { downOnField = !!e.target.closest?.(FIELDISH); }, true);
+document.addEventListener('click', e => {
+  if (downOnField) return;
+  const a = document.activeElement;
+  if (!a || !/^(TEXTAREA|INPUT|SELECT)$/.test(a.tagName) || a.type === 'file') return;
+  if (e.target.closest(FIELDISH)) return;
+  a.blur();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.activeElement?.matches?.('#blocks textarea, #blocks input')) document.activeElement.blur(); });
 document.addEventListener('focusout', () => setTimeout(() => { if (!document.activeElement?.matches?.('[data-predict]')) hideSuggest(); }, 120));
 document.addEventListener('selectionchange', () => { const a = document.activeElement; if (a?.matches?.('[data-predict]')) updateSuggest(a); });
 
@@ -1890,8 +2139,15 @@ async function buildPdf(scope, opts) {
       figs.push({img, label, caption, notes, portrait: img.h / img.w > 1.25});
     };
     for (const b of n.blocks || []) {
-      if (b.type === 'image') { addFig(b.attId, b.caption, b.notes); continue; }
+      const tg = b.tag?.cat && TAGGABLE(b) ? b.tag : null;
+      if (b.type === 'image') { addFig(b.attId, tg ? `[${tagText(tg)}]${b.caption ? ' ' + b.caption : ''}` : b.caption, b.notes); continue; }
       flushFigs();
+      if (tg) { // v0.3.6: a coloured tag line above a tagged block
+        fl.need(30); const rgb = hexRGB(logCat(tg.cat).c);
+        fl.rect(PG.m, fl.y - 11, 3, 11, {fill: rgb});
+        fl.textAt(PG.m + 8, fl.y - 9.5, pdfText(tagText(tg) + (tg.status === 'resolved' && tg.resolved ? '  ·  resolved ' + new Date(tg.resolved).toLocaleDateString() : '')), 'F2', 8.5, DARK);
+        fl.y -= 15;
+      }
       switch (b.type) {
         case 'text': if ((b.content || '').trim()) fl.para(b.content.replace(/\s+$/, '')); break;
         case 'heading': if (b.content) { fl.need(40); fl.space(2); fl.para(b.content, {font: 'F2', size: 12, gap: 4}); } break;
