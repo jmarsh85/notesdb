@@ -105,6 +105,7 @@ tr:first-child td input{font-weight:700;background:var(--panel)}
 
 /* suggestion bar */
 #suggest{position:fixed;left:0;right:0;bottom:0;z-index:50;background:var(--panel);border-top:1px solid var(--line);padding:6px 8px calc(env(safe-area-inset-bottom) + 6px);display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+#suggest.kb{padding-bottom:6px}
 #suggest button{flex:none;background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:14px}
 #suggest button.snip{border-color:var(--accent);color:var(--accent)}
 
@@ -181,6 +182,21 @@ tr:first-child td input{font-weight:700;background:var(--panel)}
 .st-open{color:#8fbcff;border-color:#5b9dff66}.st-progress{color:#ffc27a;border-color:#ffb35b66}.st-resolved{color:#7ee0a8;border-color:#4fd18b66}
 .lg-row h3{white-space:normal}
 #catChips{padding-top:4px}
+/* v0.3.3: list blocks — numbered / lettered / bullets, nesting, collapse */
+.lst-tools{display:none;gap:6px;align-items:center;margin:0 0 4px;flex-wrap:wrap}
+.block.act .lst-tools{display:flex}
+.block .lst-tools select{width:auto;padding:5px 8px;font-size:14px}
+.lst-tools button{height:32px;padding:0 10px;border-radius:8px;background:var(--panel2);border:1px solid var(--line);font-size:13px;color:var(--muted)}
+.lr{display:flex;align-items:flex-start;padding-left:calc(var(--lv) * 20px);background:repeating-linear-gradient(90deg,transparent 0 12px,var(--line) 12px 13px,transparent 13px 20px) left top/calc(var(--lv) * 20px) 100% no-repeat}
+.lr-tog{flex:none;width:26px;height:38px;display:grid;place-items:center;color:var(--muted);font-size:13px;border-radius:8px}
+button.lr-tog:active{background:var(--panel2);color:var(--accent)}
+.lr-mk{flex:none;min-width:20px;padding:9px 5px 0 0;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums;font-size:15px;line-height:22px;user-select:none}
+.lr-mk.sh{text-align:center;color:#8fbcff;font-size:13px;font-variant-emoji:text}
+.lr.shut>.lr-mk{color:var(--accent);font-weight:700}
+.block .lr textarea{flex:1;min-width:0;min-height:38px;padding:8px 6px;line-height:22px}
+.lr-more{flex:none;margin-top:9px;font-size:12px;color:var(--accent);background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:1px 8px}
+#suggest button.ltool{color:var(--accent);border-color:#5b9dff66;font-weight:700;min-width:46px}
+#suggest .lsep{flex:none;width:1px;background:var(--line);margin:2px 2px}
 </style>
 </head>
 <body>
@@ -194,7 +210,7 @@ tr:first-child td input{font-weight:700;background:var(--panel)}
    Notebook v0.1 — single-file PWA
    Stores: spaces, notes (blocks inline), attachments, snippets
    ========================================================= */
-const APP_VERSION = '0.3.2';
+const APP_VERSION = '0.3.4';
 const DB_NAME = 'notebook-db', DB_VER = 2;
 const $ = (s, r = document) => r.querySelector(s);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -318,7 +334,7 @@ function noteText(n) {
   const parts = [n.title || ''];
   for (const b of n.blocks || []) {
     if (b.type === 'text' || b.type === 'heading' || b.type === 'code') parts.push(b.content || '');
-    else if (b.type === 'checklist') parts.push((b.items || []).map(i => i.text).join('\n'));
+    else if (b.type === 'checklist' || b.type === 'list') parts.push((b.items || []).map(i => i.text).join('\n'));
     else if (b.type === 'table') parts.push((b.rows || []).map(r => r.join(' ')).join('\n'));
     else if (b.type === 'image') parts.push(b.caption || '', b.notes || '');
     else if (b.type === 'file') parts.push(b.name || '');
@@ -811,7 +827,7 @@ function renderSearch() {
     <input id="q" class="grow" placeholder="Search all notes…" value="${esc(SF.q)}" autocomplete="off" enterkeyhint="search"></div>
     <div class="chips" id="sSpace">${spaceChips(SF.space)}</div>
     <div class="row" style="padding-top:6px">
-      <select id="sType" class="grow"><option value="">Anything</option>${[['due', 'Has open due date'], ['overdue', 'Overdue'], ['high', 'High priority'], ['checklist', 'Has checklist'], ['table', 'Has table'], ['image', 'Has image'], ['file', 'Has attachment'], ['code', 'Has code'], ['changespec', 'Has change request'], ['logitem', 'Has log item']].map(([v, l]) => `<option ${SF.type === v ? 'selected' : ''} value="${v}">${l}</option>`).join('')}</select>
+      <select id="sType" class="grow"><option value="">Anything</option>${[['due', 'Has open due date'], ['overdue', 'Overdue'], ['high', 'High priority'], ['checklist', 'Has checklist'], ['list', 'Has list'], ['table', 'Has table'], ['image', 'Has image'], ['file', 'Has attachment'], ['code', 'Has code'], ['changespec', 'Has change request'], ['logitem', 'Has log item']].map(([v, l]) => `<option ${SF.type === v ? 'selected' : ''} value="${v}">${l}</option>`).join('')}</select>
       <select id="sTag" class="grow"><option value="">Any tag</option>${allTags.map(t => `<option ${SF.tag === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
     </div></div>
   <div class="list" id="results"></div>`;
@@ -837,7 +853,7 @@ async function saveNow() { clearTimeout(saveTimer); if (!N) return; await put('n
 
 const BLOCK_TYPES = [
   {type: 'text', label: '¶ Text'}, {type: 'image', label: '📸 Screenshots'}, {type: 'heading', label: 'H Heading'}, {type: 'checklist', label: '☑ Checklist'},
-  {type: 'table', label: '▦ Table'}, {type: 'file', label: '📎 File'},
+  {type: 'list', label: '☰ List'},  {type: 'table', label: '▦ Table'}, {type: 'file', label: '📎 File'},
   {type: 'code', label: '</> Code'}, {type: 'changespec', label: '🎨 Change request'}, {type: 'logitem', label: '🐛 Log item'}, {type: 'divider', label: '— Divider'},
 ];
 const CS_STATUS = ['proposed', 'sent', 'applied', 'rejected'];
@@ -847,6 +863,7 @@ function newBlock(type) {
   if (type === 'logitem') Object.assign(b, {cat: 'bug', summary: '', area: '', current: '', desired: '', notes: '', status: 'open', priority: 0, logged: Date.now(), resolved: null});
   if (type === 'text' || type === 'heading' || type === 'code') b.content = '';
   if (type === 'checklist') b.items = [{text: '', done: false}];
+  if (type === 'list') { b.style = 'num'; b.items = [{text: '', level: 0}]; }
   if (type === 'table') b.rows = [['Column 1', 'Column 2', 'Column 3'], ['', '', ''], ['', '', '']];
   return b;
 }
@@ -950,6 +967,7 @@ async function renderBlocks() {
         inner = (b.items || []).map((it, j) => `<div class="ck ${it.done ? 'done' : ''}"><input type="checkbox" data-ck="${j}" ${it.done ? 'checked' : ''}><input type="text" data-ci="${j}" data-predict value="${esc(it.text)}" placeholder="Item" enterkeyhint="next"></div>`).join('') +
           `<button class="mini" data-act="ckadd">+ item</button>`;
         break;
+      case 'list': inner = listInner(b); break;
       case 'table':
         inner = `<div class="tbl-wrap"><table>${(b.rows || []).map((r, ri) => `<tr>${r.map((c, ci) => `<td><input type="text" data-r="${ri}" data-c="${ci}" data-predict value="${esc(c)}"></td>`).join('')}</tr>`).join('')}</table></div>
           <button class="mini" data-act="addrow">+ row</button><button class="mini" data-act="addcol">+ column</button><button class="mini" data-act="delrow">− row</button><button class="mini" data-act="delcol">− column</button>`;
@@ -1020,6 +1038,161 @@ async function moveBlock(i, d, toEnd) {
   navigator.vibrate?.(toEnd ? 25 : 8);
   if (toEnd) toast(d < 0 ? 'Moved to top' : 'Moved to bottom');
 }
+/* ---------- v0.3.3: list blocks ----------
+   {type:'list', style, items:[{text, level, collapsed?}]} — a flat list where `level` (0 = top) gives the hierarchy.
+   The style picks the marker for each level (it repeats past the end); `collapsed` hides that item's children. */
+const LIST_STYLES = {
+  num: {label: '1.  a.  i.', seq: ['1', 'a', 'i']},
+  alpha: {label: 'A.  1.  a.', seq: ['A', '1', 'a', 'i']},
+  outline: {label: 'I.  A.  1.  a.', seq: ['I', 'A', '1', 'a', 'i']},
+  mixed: {label: '1.  •  ◦', seq: ['1', 'disc', 'circle', 'square']},
+  bullet: {label: '•  ◦  ▪', seq: ['disc', 'circle', 'square']},
+  shape: {label: '◆  ◇  –', seq: ['diamond', 'odiamond', 'dash']},
+};
+const LIST_SHAPES = {disc: '•', circle: '◦', square: '▪', diamond: '◆', odiamond: '◇', dash: '–'};
+const LIST_MAX = 7; // deepest level (8 levels)
+const toAlpha = n => { let s = ''; for (; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(97 + (n - 1) % 26) + s; return s; };
+const toRoman = n => [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']].reduce((s, [v, r]) => { while (n >= v) { s += r; n -= v; } return s; }, '');
+// Keep a list well-formed: first item at level 0, no item more than one level below the one above it.
+function listFix(b) {
+  if (!Array.isArray(b.items) || !b.items.length) b.items = [{text: '', level: 0}];
+  if (!LIST_STYLES[b.style]) b.style = 'num';
+  let prev = -1;
+  for (const it of b.items) { it.text = String(it.text ?? ''); it.level = Math.max(0, Math.min(LIST_MAX, prev + 1, Math.floor(+it.level || 0))); prev = it.level; }
+  b.items.forEach((it, j) => { if (it.collapsed && !(b.items[j + 1]?.level > it.level)) delete it.collapsed; });
+  return b;
+}
+const listKids = (items, j) => items[j + 1]?.level > items[j].level;
+function listSubEnd(items, j) { let k = j + 1; while (k < items.length && items[k].level > items[j].level) k++; return k; }
+function listMarkers(b) {
+  const seq = (LIST_STYLES[b.style] || LIST_STYLES.num).seq, count = [];
+  return b.items.map(it => {
+    const L = it.level; count.length = L + 1; count[L] = (count[L] || 0) + 1;
+    const k = seq[L % seq.length], n = count[L];
+    if (LIST_SHAPES[k]) return {shape: k, text: LIST_SHAPES[k]};
+    return {text: (k === '1' ? n : k === 'a' ? toAlpha(n) : k === 'A' ? toAlpha(n).toUpperCase() : k === 'i' ? toRoman(n).toLowerCase() : toRoman(n)) + '.'};
+  });
+}
+function listHidden(items) {
+  let below = Infinity;
+  return items.map((it, j) => {
+    if (it.level > below) return true;
+    below = it.collapsed && listKids(items, j) ? it.level : Infinity;
+    return false;
+  });
+}
+function listAsText(b) {
+  const lb = listFix(JSON.parse(JSON.stringify(b))), mk = listMarkers(lb);
+  return lb.items.map((it, j) => '   '.repeat(it.level) + mk[j].text + ' ' + it.text).join('\n');
+}
+function listInner(b) {
+  listFix(b);
+  const mk = listMarkers(b), hid = listHidden(b.items);
+  const rows = b.items.map((it, j) => {
+    const kids = listKids(b.items, j), shut = kids && it.collapsed, n = shut ? listSubEnd(b.items, j) - j - 1 : 0;
+    return `<div class="lr${hid[j] ? ' hidden' : ''}${shut ? ' shut' : ''}" style="--lv:${it.level}" data-lj="${j}">` +
+      (kids ? `<button class="lr-tog" data-act="ltog" aria-label="${shut ? 'Expand' : 'Collapse'}">${shut ? '▸' : '▾'}</button>` : '<span class="lr-tog"></span>') +
+      `<span class="lr-mk${mk[j].shape ? ' sh' : ''}">${esc(mk[j].text)}</span>` +
+      `<textarea data-lt="${j}" data-predict rows="1" placeholder="${j ? '' : 'List item'}" enterkeyhint="next">${esc(it.text)}</textarea>` +
+      (n ? `<button class="lr-more" data-act="ltog" aria-label="Show ${n} hidden">+${n}</button>` : '') + `</div>`;
+  }).join('');
+  const nest = b.items.some((_, j) => listKids(b.items, j));
+  return `<div class="lst"><div class="lst-tools">
+      <select data-k="style" aria-label="List style">${Object.entries(LIST_STYLES).map(([k, s]) => `<option value="${k}" ${b.style === k ? 'selected' : ''}>${s.label}</option>`).join('')}</select>
+      ${nest ? `<button data-act="lexp">▾ Expand all</button><button data-act="lcol">▸ Collapse all</button>` : ''}</div>
+    <div class="lst-items">${rows}</div><button class="mini" data-act="ladd">+ item</button></div>`;
+}
+// Redraw just this list (keeps the keyboard up) and put the cursor back.
+function rerenderList(bEl, focusJ, caret) {
+  const b = N.blocks[+bEl.dataset.i];
+  listFix(b);
+  const box = document.createElement('div'); box.innerHTML = listInner(b);
+  bEl.querySelector('.lst').replaceWith(box.firstElementChild);
+  bEl.querySelectorAll('.lst textarea').forEach(autoGrow);
+  touch();
+  if (focusJ == null) return;
+  const t = bEl.querySelector(`[data-lt="${focusJ}"]`); if (!t) return;
+  t.focus({preventScroll: true});
+  const p = Math.min(caret ?? t.value.length, t.value.length); t.setSelectionRange(p, p);
+  const r = t.getBoundingClientRect(), vv = window.visualViewport, h = vv ? vv.height : innerHeight;
+  if (r.top < 100 || r.bottom > h - 60) t.scrollIntoView({block: 'center', behavior: 'smooth'});
+}
+// Indent / outdent / move an item together with its children.
+function listOp(bEl, j, op, caret) {
+  const b = N.blocks[+bEl.dataset.i], it = b.items, cur = it[j]; if (!cur) return;
+  const end = listSubEnd(it, j), size = end - j;
+  let to = j;
+  if (op === 'in') {
+    if (j === 0 || cur.level > it[j - 1].level) return toast(j === 0 ? 'The first item can’t be indented' : 'Already one level in');
+    if (it.slice(j, end).some(x => x.level >= LIST_MAX)) return toast('That’s as deep as lists go');
+    for (let k = j; k < end; k++) it[k].level++;
+    for (let k = j - 1; k >= 0; k--) if (it[k].level < cur.level) { delete it[k].collapsed; break; } // open the new parent so you can see it
+  } else if (op === 'out') {
+    if (!cur.level) return;
+    for (let k = j; k < end; k++) it[k].level--;
+  } else if (op === 'up' || op === 'down') {
+    let a = -1;
+    if (op === 'up') { for (let k = j - 1; k >= 0 && it[k].level >= cur.level; k--) if (it[k].level === cur.level) { a = k; break; } }
+    else if (it[end]?.level === cur.level) a = end;
+    if (a < 0) return;
+    const block = it.splice(j, size);
+    to = op === 'up' ? a : listSubEnd(it, j); // down: the next sibling now starts at j; go after its children
+    it.splice(to, 0, ...block);
+  }
+  rerenderList(bEl, to, caret);
+}
+function listKey(e, el) {
+  const bEl = el.closest('.block'), b = N.blocks[+bEl.dataset.i], j = +el.dataset.lt, it = b.items[j];
+  if (!it || e.isComposing) return;
+  const p = el.selectionStart, q = el.selectionEnd;
+  if (e.key === 'Tab') { e.preventDefault(); return listOp(bEl, j, e.shiftKey ? 'out' : 'in', p); }
+  if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); return listOp(bEl, j, e.key === 'ArrowUp' ? 'up' : 'down', p); }
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    if (!el.value.trim()) {
+      if (it.level > 0) return listOp(bEl, j, 'out', 0); // empty nested item: step out a level
+      if (j === b.items.length - 1) { // empty last item: leave the list and keep writing below it
+        if (b.items.length > 1) { b.items.splice(j, 1); rerenderList(bEl); }
+        return addBlock('text', +bEl.dataset.i + 1);
+      }
+    }
+    if (p === 0 && el.value) { b.items.splice(j, 0, {text: '', level: it.level}); return rerenderList(bEl, j + 1, 0); }
+    const after = el.value.slice(q); it.text = el.value.slice(0, p);
+    let at = j + 1, level = it.level;
+    if (listKids(b.items, j)) { if (it.collapsed) at = listSubEnd(b.items, j); else level++; } // open item: the new one becomes its first child
+    b.items.splice(at, 0, {text: after, level});
+    return rerenderList(bEl, at, 0);
+  }
+  if (e.key === 'Backspace' && p === 0 && q === 0) {
+    if (it.level > 0 && !el.value) { e.preventDefault(); return listOp(bEl, j, 'out', 0); } // empty nested item: step out first
+    if (j === 0) { if (!el.value && b.items.length > 1) { e.preventDefault(); b.items.splice(0, 1); rerenderList(bEl, 0, 0); } return; }
+    e.preventDefault(); // join onto the item above (the nearest one you can see)
+    const hid = listHidden(b.items); let k = j - 1; while (k > 0 && hid[k]) k--;
+    const prev = b.items[k], at = prev.text.length;
+    prev.text += it.text; b.items.splice(j, 1);
+    if (hid[j - 1]) delete prev.collapsed;
+    return rerenderList(bEl, k, at);
+  }
+}
+// Pasting several lines makes several items; leading spaces / tabs become levels and old markers are dropped.
+function listPaste(e, el) {
+  const txt = e.clipboardData?.getData('text/plain'); if (!txt || !/\n/.test(txt.trim())) return;
+  e.preventDefault();
+  const bEl = el.closest('.block'), b = N.blocks[+bEl.dataset.i], j = +el.dataset.lt, it = b.items[j];
+  const lines = txt.replace(/\r/g, '').split('\n').filter(l => l.trim());
+  const ind = lines.map(l => /^[ \t]*/.exec(l)[0].replace(/\t/g, '    ').length);
+  const widths = [...new Set(ind)].sort((x, y) => x - y);
+  const strip = l => l.trim().replace(/^(?:[•◦▪◆◇▸\-*–+]|\d+[.)]|[a-zA-Z][.)]|[ivxlcIVXLC]+[.)])\s+/, '');
+  const p = el.selectionStart, tail = el.value.slice(el.selectionEnd), head = el.value.slice(0, p);
+  const all = lines.map((l, k) => ({text: strip(l), level: it.level + widths.indexOf(ind[k]) - widths.indexOf(ind[0])}));
+  // At the end of a filled item the pasted lines become new items below it; otherwise the first line joins this item.
+  const add = head.trim() && !tail ? all : all.slice(1);
+  if (add !== all) it.text = head + all[0].text;
+  const last = add[add.length - 1]; const caret = last.text.length; last.text += tail;
+  b.items.splice(j + 1, 0, ...add);
+  rerenderList(bEl, j + add.length, caret);
+}
+
 // Notes under a screenshot: Enter continues a "• " bullet; Enter on an empty bullet ends the list and jumps to the next screenshot's notes.
 function bulletKey(e, el, bIdx) {
   if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return false;
@@ -1078,6 +1251,8 @@ function wireBlocks(wrap) {
     const b = N.blocks[+bEl.dataset.i];
     if (el.dataset.k) b[el.dataset.k] = el.value;
     if (b.type === 'logitem' && el.dataset.k) { logFix(b, el.dataset.k); if (el.dataset.k === 'cat') bEl.querySelector('.lg').style.setProperty('--lc', logCat(b.cat).c); if (el.dataset.k === 'status') el.className = 'st-' + b.status; }
+    else if (b.type === 'list' && el.dataset.k === 'style') { rerenderList(bEl); return; }
+    else if (el.dataset.lt != null) b.items[+el.dataset.lt].text = el.value;
     else if (el.dataset.ci != null) b.items[+el.dataset.ci].text = el.value;
     else if (el.dataset.r != null) b.rows[+el.dataset.r][+el.dataset.c] = el.value;
     if (el.tagName === 'TEXTAREA') autoGrow(el);
@@ -1092,6 +1267,7 @@ function wireBlocks(wrap) {
   wrap.onkeydown = e => {
     const el = e.target;
     if (el.dataset.k === 'notes') { bulletKey(e, el, +el.closest('.block').dataset.i); return; }
+    if (el.dataset.lt != null) { listKey(e, el); return; }
     if (el.dataset.k === 'caption' && e.key === 'Enter') { e.preventDefault(); el.closest('.block').querySelector('textarea[data-k=notes]')?.focus(); return; }
     if (el.dataset.ci == null) return;
     const bEl = el.closest('.block'), b = N.blocks[+bEl.dataset.i], j = +el.dataset.ci;
@@ -1103,11 +1279,16 @@ function wireBlocks(wrap) {
       renderBlocks().then(() => $(`#blocks .block[data-i="${bEl.dataset.i}"] [data-ci="${Math.max(0, j - 1)}"]`)?.focus());
     }
   };
+  wrap.onpaste = e => { if (e.target.dataset?.lt != null) listPaste(e, e.target); };
   wrap.onclick = async e => {
     setActBlock(e.target.closest('.block'));
     const a = e.target.closest('[data-act]'); if (!a) return;
     const i = +a.closest('.block').dataset.i, b = N.blocks[i];
     switch (a.dataset.act) {
+      case 'ltog': { const j = +a.closest('.lr').dataset.lj; b.items[j].collapsed = !b.items[j].collapsed; return rerenderList(a.closest('.block')); }
+      case 'lexp': b.items.forEach(x => delete x.collapsed); return rerenderList(a.closest('.block'));
+      case 'lcol': b.items.forEach((x, j) => { if (listKids(b.items, j)) x.collapsed = true; }); return rerenderList(a.closest('.block'));
+      case 'ladd': { const bEl = a.closest('.block'); b.items.push({text: '', level: 0}); listFix(b); return rerenderList(bEl, b.items.length - 1); }
       case 'nextshot': return addBlock('image', i + 1);
       case 'menu': return blockMenu(i);
       case 'ckadd': b.items.push({text: '', done: false}); break;
@@ -1128,12 +1309,14 @@ async function blockMenu(i) {
   if (i < N.blocks.length - 1) opts.push({label: '↓ Move down', value: 'down'}, {label: '⤓ Move to bottom', value: 'bottom'});
   opts.push({label: '＋ Insert block below', value: 'insert'});
   if (b.type === 'table') opts.push({label: '⧉ Copy table as CSV', value: 'csv'});
+  if (b.type === 'list') opts.push({label: '⧉ Copy list as text', value: 'ltxt'});
   if (b.type === 'image') opts.push({label: '⬇ Save image', value: 'save'});
   opts.push({label: '🗑 Delete block', value: 'del', danger: true});
   const v = await menu('Block', opts);
   if (!v) return;
   if (v === 'up' || v === 'down' || v === 'top' || v === 'bottom') return moveBlock(i, v === 'up' || v === 'top' ? -1 : 1, v === 'top' || v === 'bottom');
   if (v === 'insert') { const t = await menu('Insert', BLOCK_TYPES.map(t => ({label: t.label, value: t.type}))); if (t) return addBlock(t, i + 1); return; }
+  if (v === 'ltxt') { await navigator.clipboard?.writeText(listAsText(b)); toast('Copied list'); return; }
   if (v === 'csv') { const csv = b.rows.map(r => r.map(c => /[",\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c).join(',')).join('\n'); await navigator.clipboard?.writeText(csv); toast('Copied CSV'); return; }
   if (v === 'save') { const l = document.createElement('a'); l.href = await attURL(b.attId); l.download = 'image'; l.click(); return; }
   if (v === 'del') {
@@ -1188,6 +1371,7 @@ function noteAsText(n) {
     if (b.type === 'code') out.push('```\n' + b.content + '\n```');
     if (b.type === 'divider') out.push('---');
     if (b.type === 'checklist') out.push(b.items.map(i => `- [${i.done ? 'x' : ' '}] ${i.text}`).join('\n'));
+    if (b.type === 'list') out.push(listAsText(b));
     if (b.type === 'table') out.push(b.rows.map((r, i) => '| ' + r.join(' | ') + ' |' + (i === 0 ? '\n|' + r.map(() => ' --- |').join('') : '')).join('\n'));
     if (b.type === 'image') out.push(`[image${b.caption ? ': ' + b.caption : ''}]` + (b.notes?.trim() ? '\n' + b.notes.trim() : ''));
     if (b.type === 'file') out.push(`[attachment: ${b.name}]`);
@@ -1241,20 +1425,35 @@ function updateSuggest(el) {
   } else if (t && t.tok.length >= 2) {
     items = suggestTerms(t.tok, N.spaceId).map(w => ({label: w, kind: 'term', val: w, t}));
   }
-  if (!items.length) return hideSuggest();
+  // v0.3.3: in a list item the bar always offers outdent / indent / move, right above the keyboard
+  const lt = el.dataset.lt != null;
+  if (!items.length && !lt) return hideSuggest();
   sugTarget = el;
-  sug.innerHTML = items.map((it, i) => `<button class="${it.kind === 'snip' ? 'snip' : ''}" data-i="${i}">${esc(it.label)}</button>`).join('');
+  sug.innerHTML = (lt ? [['out', '⇤', 'Outdent'], ['in', '⇥', 'Indent'], ['up', '↑', 'Move item up'], ['down', '↓', 'Move item down']].map(([o, l, t]) => `<button class="ltool" data-lop="${o}" aria-label="${t}" title="${t}">${l}</button>`).join('') + (items.length ? '<span class="lsep"></span>' : '') : '') +
+    items.map((it, i) => `<button class="${it.kind === 'snip' ? 'snip' : ''}" data-i="${i}">${esc(it.label)}</button>`).join('');
   sug._items = items;
+  const wasHidden = sug.classList.contains('hidden');
   sug.classList.remove('hidden');
-  positionSuggest();
+  if (wasHidden) followKeyboard(); else positionSuggest();
 }
+// v0.3.4: pin the bar to the top of the keyboard. iOS doesn't shrink the page for the keyboard and reports the
+// new size late, so the bar is placed with `top` from the visual viewport and re-measured through the keyboard animation.
 function positionSuggest() {
   const vv = window.visualViewport;
-  const off = vv ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0;
-  sug.style.bottom = off + 'px';
+  if (!vv || sug.classList.contains('hidden')) return;
+  sug.classList.toggle('kb', innerHeight - vv.height > 120); // keyboard up: no home-indicator padding needed
+  sug.style.bottom = 'auto';
+  sug.style.top = Math.round(vv.offsetTop + vv.height - sug.offsetHeight) + 'px';
 }
-window.visualViewport?.addEventListener('resize', positionSuggest);
+let sugFollow = 0, sugUntil = 0;
+function followKeyboard(ms = 1000) {
+  sugUntil = performance.now() + ms; cancelAnimationFrame(sugFollow);
+  const step = () => { positionSuggest(); if (performance.now() < sugUntil) sugFollow = requestAnimationFrame(step); };
+  step();
+}
+window.visualViewport?.addEventListener('resize', () => followKeyboard(400));
 window.visualViewport?.addEventListener('scroll', positionSuggest);
+window.addEventListener('scroll', positionSuggest, {passive: true});
 function insertAt(el, start, end, text) {
   el.value = el.value.slice(0, start) + text + el.value.slice(end);
   const p = start + text.length; el.setSelectionRange(p, p);
@@ -1263,6 +1462,8 @@ function insertAt(el, start, end, text) {
 }
 sug.addEventListener('pointerdown', e => e.preventDefault()); // keep keyboard open
 sug.addEventListener('click', e => {
+  const lop = e.target.closest('[data-lop]');
+  if (lop) { const t = sugTarget; if (t?.isConnected && t.dataset.lt != null) listOp(t.closest('.block'), +t.dataset.lt, lop.dataset.lop, t.selectionStart); return; }
   const b = e.target.closest('[data-i]'); if (!b || !sugTarget) return;
   const it = sug._items[+b.dataset.i], el = sugTarget;
   if (it.kind === 'tag') { el.value = it.val; el.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})); return; }
@@ -1512,6 +1713,20 @@ class PdfFlow {
   mark() { return {page: this.pages.length - 1, y: Math.min(PG.h, this.y + 6)}; }
 }
 
+// v0.3.3: list bullets drawn as shapes (the standard PDF fonts have no ◦ ▪ ◆ ▸). An invisible "-" keeps copied text readable.
+function pdfListShape(fl, shape, cx, cy, base) {
+  const n = pdfNum, c = [0.36, 0.42, 0.55], r = 1.9, k = r * 0.5523;
+  const circle = () => `${n(cx + r)} ${n(cy)} m ${n(cx + r)} ${n(cy + k)} ${n(cx + k)} ${n(cy + r)} ${n(cx)} ${n(cy + r)} c ${n(cx - k)} ${n(cy + r)} ${n(cx - r)} ${n(cy + k)} ${n(cx - r)} ${n(cy)} c ${n(cx - r)} ${n(cy - k)} ${n(cx - k)} ${n(cy - r)} ${n(cx)} ${n(cy - r)} c ${n(cx + k)} ${n(cy - r)} ${n(cx + r)} ${n(cy - k)} ${n(cx + r)} ${n(cy)} c`;
+  fl.op(`BT 3 Tr /F1 10.5 Tf 1 0 0 1 ${n(cx - 3)} ${n(base)} Tm (- ) Tj 0 Tr ET`); // same baseline as the item, so text extraction keeps it on the line
+  fl.color(c); fl.color(c, true);
+  if (shape === 'disc') fl.op(circle() + ' f');
+  else if (shape === 'circle') fl.op('0.8 w ' + circle() + ' S');
+  else if (shape === 'square') fl.op(`${n(cx - 1.8)} ${n(cy - 1.8)} 3.6 3.6 re f`);
+  else if (shape === 'diamond') fl.op(`${n(cx)} ${n(cy + 2.6)} m ${n(cx + 2.6)} ${n(cy)} l ${n(cx)} ${n(cy - 2.6)} l ${n(cx - 2.6)} ${n(cy)} l f`);
+  else if (shape === 'odiamond') fl.op(`0.8 w ${n(cx)} ${n(cy + 2.6)} m ${n(cx + 2.6)} ${n(cy)} l ${n(cx)} ${n(cy - 2.6)} l ${n(cx - 2.6)} ${n(cy)} l h S`);
+  else fl.op(`0.9 w ${n(cx - 2.5)} ${n(cy)} m ${n(cx + 2.5)} ${n(cy)} l S`);
+}
+
 // Turn an attachment blob into a downscaled JPEG for embedding.
 async function pdfImage(attId, cache) {
   if (cache.has(attId)) return cache.get(attId);
@@ -1693,6 +1908,27 @@ async function buildPdf(scope, opts) {
             if (it.done) fl.op(`0.2 0.6 0.35 RG 1.2 w ${pdfNum(PG.m + 2.5)} ${pdfNum(by + 4)} m ${pdfNum(PG.m + 4.5)} ${pdfNum(by + 1.8)} l ${pdfNum(PG.m + 8)} ${pdfNum(by + 7)} l S`);
             lines.forEach((ln, i) => { if (i) fl.need(14.5); fl.textAt(PG.m + 16, fl.y - 10.5, ln, 'F1', 10.5, it.done ? GRAY : DARK); fl.y -= 14.5; });
           }
+          fl.y -= 6; break;
+        }
+        case 'list': { // v0.3.3: every item is printed, collapsed or not; empty items are skipped
+          const lb = listFix(JSON.parse(JSON.stringify(b)));
+          lb.items = lb.items.filter((it, j) => it.text.trim() || listKids(lb.items, j)); if (!lb.items.length) break;
+          listFix(lb);
+          const mk = listMarkers(lb), size = 10.5, lead = 14.5, step = 18;
+          lb.items.forEach((it, j) => {
+            const x0 = PG.m + it.level * step, m = mk[j], mt = m.shape ? '' : pdfText(m.text);
+            const mw = m.shape ? 13 : Math.max(15, pdfW(mt, 'F1', size) + 5);
+            const lines = pdfWrap(pdfText(it.text), 'F1', size, PG.cw - (x0 - PG.m) - mw);
+            lines.forEach((ln, li) => {
+              fl.need(lead);
+              const base = fl.y - size;
+              if (!li) {
+                if (m.shape) pdfListShape(fl, m.shape, x0 + 3.5, base + size * 0.33, base);
+                else fl.textAt(x0 + mw - 5 - pdfW(mt, 'F1', size), base, mt, 'F1', size, GRAY);
+              }
+              fl.textAt(x0 + mw, base, ln, 'F1', size, DARK); fl.y -= lead;
+            });
+          });
           fl.y -= 6; break;
         }
         case 'table': {
