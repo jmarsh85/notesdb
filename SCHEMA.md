@@ -1,4 +1,4 @@
-# Notebook — data contract (schema v2, app v0.3.6)
+# Notebook — data contract (schema v2, app v0.3.7)
 
 Shared contract for any app on the same origin (e.g. `jmarsh85.github.io`) that reads or writes Notebook data — first consumer: the design tool.
 
@@ -12,13 +12,15 @@ Shared contract for any app on the same origin (e.g. `jmarsh85.github.io`) that 
 | Store | Key | Shape |
 |---|---|---|
 | `spaces` | `id` | `{id, name, color, order, syncMode: 'local'\|'sync'}` — defaults: `work`, `home`, `projects` |
-| `folders` | `id` | `{id, spaceId, parentId\|null, name, created, updated}` — nested via `parentId` |
-| `notes` | `id` | `{id, spaceId, folderId\|null, title, tags[], pinned, priority: 0-3, due: ms\|null, done, alerted, created, updated, blocks[]}` |
+| `folders` | `id` | `{id, spaceId, parentId\|null, name, created, updated, completed?, archived?}` — nested via `parentId` |
+| `notes` | `id` | `{id, spaceId, folderId\|null, title, tags[], pinned, priority: 0-3, due: ms\|null, done, alerted, completed?, archived?, created, updated, blocks[]}` |
 | `attachments` | `id` (index `noteId`) | `{id, noteId, blob, mime, name, size, created}` |
 | `snippets` | `id` | `{id, trigger: ';xyz', text, spaceId\|null}` |
 | `tombstones` | `id` (`kind:ref`) | `{id, kind: 'note'\|'folder'\|'space', ref, at}` — deletion log for future sync |
 
 Timestamps are epoch milliseconds. IDs are any unique string.
+
+`completed` and `archived` (added v0.3.7, ms|null, optional on notes and folders): completed = done, kept for the record (sorted to a Completed section); archived = put away, hidden from lists, Due, search, the Dev log and exports until unarchived. A note inside an archived folder counts as archived. Older versions ignore both and keep them.
 
 ## Block types (inside `note.blocks`)
 All blocks have `{id, type}` plus:
@@ -29,7 +31,7 @@ All blocks have `{id, type}` plus:
 - `image` → `attId, caption, notes?` — `caption` is the title shown above the picture; `notes` (added v0.3.2) is free text under/beside it, usually `• ` bullet lines. Older versions ignore `notes` but keep it.
 - `file` → `attId, name, size, mime`
 - `divider` → (none)
-- `changespec` → `project, target, element, before, after, why, status ('proposed'|'sent'|'applied'|'rejected'), source, shotAttId?`
+- `changespec` → `project, target, element, before, after, why, status ('proposed'|'sent'|'applied'|'rejected'), source, shotAttId?, pin?, pinId?` — DesignKit writes an `image` block (the marked-up shot) followed by one changespec per pin with `pin` = the number drawn on the picture; exports print them together, numbered, beside that picture (v0.3.7)
 - `logitem` → `cat ('bug'|'ui'|'feat'|'idea'|'task'|'refactor'|'note'), summary, area, current, desired, notes, status ('open'|'progress'|'resolved'), priority 0-3, logged: ms, resolved: ms|null` — dev log entry; the folder Log view (`#/log/<spaceId>/<folderId>`) rolls these up across subfolders, along with `changespec` blocks shown as UI items
 
 ### Block tags (added v0.3.6)

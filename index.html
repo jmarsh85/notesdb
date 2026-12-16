@@ -225,6 +225,30 @@ button.lr-tog:active{background:var(--panel2);color:var(--accent)}
 .btag.res{opacity:.65}
 .block.flash{animation:moved 1.6s ease-out}
 .lg-row .tg{color:var(--muted)}
+/* v0.3.7: complete + archive, due field, PDF picker, change-request pins */
+.plan>*{min-width:0}
+.plan input[type=datetime-local]{min-width:0;width:100%;min-height:36px;-webkit-appearance:none;appearance:none;text-align:left}
+.due-wrap{display:flex;gap:6px;align-items:center}
+.due-wrap input{flex:1}
+.due-x{flex:none;width:34px;height:34px;border-radius:8px;background:var(--panel2);border:1px solid var(--line);color:var(--muted);font-size:15px}
+.st-bar{display:flex;align-items:center;gap:8px;margin:0 0 10px;padding:8px 10px;border-radius:10px;font-size:14px;background:var(--panel);border:1px solid var(--line)}
+.st-bar.ok{border-color:#4fd18b66;color:#7ee0a8}.st-bar.arch{border-color:#ffb35b66;color:#ffc27a}
+.st-bar .btn{margin-left:auto}
+.b-arch{background:#ffb35b26;color:#ffc27a}
+.folder.is-done .grow{text-decoration:line-through;color:var(--muted)}
+.folder.archrow{border-style:dashed;color:var(--muted)}
+.card.is-arch{opacity:.75}
+.pk{max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:4px 0;margin:4px 0 8px}
+.pk-row{display:flex;align-items:center;gap:6px;padding:3px 8px 3px calc(8px + var(--d) * 18px);min-height:38px}
+.pk-row input[type=checkbox]{width:20px;height:20px;flex:none;accent-color:var(--accent)}
+.pk-row .pk-l{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.pk-row .pk-l.f{font-weight:600}
+.pk-row .pk-c{color:var(--muted);font-size:12px;flex:none}
+.pk-tw{flex:none;width:26px;height:30px;color:var(--muted);border-radius:6px}
+.pk-tw.none{visibility:hidden}
+.pk-bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.pk-bar .chip{padding:5px 11px;font-size:13px}
+.cs-pin{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 6px;border-radius:12px;background:#e5484d;color:#fff;font-size:13px;font-weight:800;margin-right:6px}
 </style>
 </head>
 <body>
@@ -238,7 +262,7 @@ button.lr-tog:active{background:var(--panel2);color:var(--accent)}
    Notebook v0.1 — single-file PWA
    Stores: spaces, notes (blocks inline), attachments, snippets
    ========================================================= */
-const APP_VERSION = '0.3.6';
+const APP_VERSION = '0.3.7';
 const DB_NAME = 'notebook-db', DB_VER = 2;
 const $ = (s, r = document) => r.querySelector(s);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -321,10 +345,29 @@ async function tomb(kind, id) { await put('tombstones', {id: kind + ':' + id, ki
 
 /* ---------- Folders ---------- */
 const folderById = id => id ? S.folders.find(f => f.id === id) : null;
-const childFolders = (spaceId, parentId) => S.folders.filter(f => f.spaceId === spaceId && (f.parentId || null) === (parentId || null)).sort((a, b) => a.name.localeCompare(b.name));
+const childFolders = (spaceId, parentId, withArchived) => S.folders.filter(f => f.spaceId === spaceId && (f.parentId || null) === (parentId || null) && (withArchived || !f.archived)).sort((a, b) => !!a.completed - !!b.completed || a.name.localeCompare(b.name));
 function folderPath(id) { const p = []; let f = folderById(id), guard = 0; while (f && guard++ < 50) { p.unshift(f); f = folderById(f.parentId); } return p; }
 function descendantIds(id) { const out = [id]; for (let i = 0; i < out.length; i++) S.folders.filter(f => f.parentId === out[i]).forEach(f => out.push(f.id)); return out; }
 const pathLabel = n => folderPath(n.folderId).map(f => f.name).join(' / ');
+
+/* ---------- v0.3.7: complete + archive ----------
+   Notes and folders may carry `completed: ms|null` (done, kept for the record) and `archived: ms|null` (put away:
+   hidden from lists, Due, search, the Dev log and exports until unarchived). A note in an archived folder counts as archived. */
+function archivedAncestor(folderId) { let f = folderById(folderId), g = 0; while (f && g++ < 50) { if (f.archived) return f; f = folderById(f.parentId); } return null; }
+const isArch = n => !!n.archived || !!archivedAncestor(n.folderId);
+const liveNotes = () => S.notes.filter(n => !isArch(n));
+const fmtDay = t => new Date(t).toLocaleDateString([], {month: 'short', day: 'numeric', year: 'numeric'});
+async function setCompleted(x, kind, on) {
+  x.completed = on ? Date.now() : null;
+  if (kind === 'note') { if (x.due) { x.done = !!on; x.alerted = true; } x.updated = Date.now(); } else x.updated = Date.now();
+  await put(kind === 'note' ? 'notes' : 'folders', x);
+  toast(on ? '✓ Marked complete' : 'Reopened');
+}
+async function setArchived(x, kind, on) {
+  x.archived = on ? Date.now() : null; x.updated = Date.now();
+  await put(kind === 'note' ? 'notes' : 'folders', x);
+  toast(on ? '🗄 Archived — find it under Archived' : 'Unarchived');
+}
 
 /* ---------- Due dates & priority ---------- */
 const PRI = ['None', 'Low', 'Med', 'High'];
@@ -332,10 +375,10 @@ const DAY = 864e5;
 const startOfToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
 const fmtDue = t => { const d = new Date(t); return d.toLocaleDateString([], {weekday: 'short', month: 'short', day: 'numeric'}) + ' ' + d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}); };
 const toLocalInput = t => new Date(t - new Date(t).getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
-const isActive = n => !!n.due && !n.done;
+const isActive = n => !!n.due && !n.done && !n.completed && !isArch(n);
 function dueInfo(n) {
   if (!n.due) return null;
-  if (n.done) return {cls: 'b-done', label: '✓ Done', bucket: 9};
+  if (n.done || n.completed) return {cls: 'b-done', label: '✓ Done', bucket: 9};
   const now = Date.now(), eod = startOfToday() + DAY, time = new Date(n.due).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
   if (n.due < now) return {cls: 'b-over', label: 'Overdue · ' + fmtDue(n.due), bucket: 0};
   if (n.due < eod) return {cls: 'b-today', label: 'Today ' + time, bucket: 1};
@@ -353,7 +396,7 @@ function sortNotes(arr, mode) {
     // Smart: overdue → due within 48h → due this week, then priority, then recently edited
     smart: (a, b) => (urgency(b) - urgency(a)) || (urgency(a) && urgency(b) ? a.due - b.due : 0) || (b.priority || 0) - (a.priority || 0) || b.updated - a.updated,
   }[mode] || ((a, b) => b.updated - a.updated);
-  return arr.sort((a, b) => (b.pinned - a.pinned) || cmp(a, b));
+  return arr.sort((a, b) => (!!a.completed - !!b.completed) || (b.pinned - a.pinned) || cmp(a, b));
 }
 const dueCount = () => S.notes.filter(n => isActive(n) && n.due < startOfToday() + DAY).length;
 
@@ -426,7 +469,10 @@ function search(q, f = {}) {
   const out = [];
   for (const n of S.notes) {
     if (f.space && f.space !== 'all' && n.spaceId !== f.space) continue;
-    if (f.type === 'due') { if (!isActive(n)) continue; }
+    if (f.type === 'archived') { if (!isArch(n)) continue; } else if (isArch(n)) continue; // v0.3.7: archived notes only show when asked for
+    if (f.type === 'archived') {}
+    else if (f.type === 'completed') { if (!n.completed) continue; }
+    else if (f.type === 'due') { if (!isActive(n)) continue; }
     else if (f.type === 'overdue') { if (!isActive(n) || n.due >= Date.now()) continue; }
     else if (f.type === 'high') { if ((n.priority || 0) < 3) continue; }
     else if (f.type === 'tagged') { if (!(n.blocks || []).some(b => b.tag?.cat && TAGGABLE(b))) continue; }
@@ -614,13 +660,13 @@ function logFix(b, k) { // normalise a logitem after a field edit
 }
 // every log item in scope; design change requests are folded in as UI items
 function logItems(spaceId, folderId) {
-  const ids = folderId ? descendantIds(folderId) : null, out = [];
+  const ids = folderId ? descendantIds(folderId) : null, out = [], inArch = !!(folderId && archivedAncestor(folderId));
   for (const n of S.notes) {
-    if (n.spaceId !== spaceId || (ids && !ids.includes(n.folderId))) continue;
+    if (n.spaceId !== spaceId || (ids && !ids.includes(n.folderId)) || (isArch(n) && !inArch) || n.archived) continue;
     (n.blocks || []).forEach((b, bi) => {
       if (b.type === 'logitem') out.push({n, bi, b, cat: b.cat || 'note', status: b.status || 'open', summary: b.summary || '(no summary)', area: b.area || '', priority: b.priority || 0, logged: b.logged || n.created, resolved: b.resolved || null});
       else if (b.type === 'changespec') out.push({n, bi, b, cs: true, cat: 'ui', status: b.status === 'applied' || b.status === 'rejected' ? 'resolved' : b.status === 'sent' ? 'progress' : 'open',
-        summary: [b.element, b.after].filter(Boolean).join(' → ') || b.target || 'Change request', area: b.target || '', priority: 0, logged: n.created, resolved: null});
+        summary: (b.pin != null ? '#' + b.pin + ' ' : '') + ([b.element, b.after].filter(Boolean).join(' → ') || b.target || 'Change request'), area: b.target || '', priority: 0, logged: n.created, resolved: null});
       else if (b.tag?.cat && TAGGABLE(b)) out.push({n, bi, b, tagged: true, cat: LOG_CATS[b.tag.cat] ? b.tag.cat : 'note', status: LOG_STATUS[b.tag.status] ? b.tag.status : 'open', // v0.3.6 tagged block
         summary: blockSummary(b) || '(empty ' + blockTypeLabel(b.type).toLowerCase() + ')', area: '', priority: b.tag.priority || 0, logged: b.tag.at || n.created, resolved: b.tag.resolved || null});
     });
@@ -875,6 +921,8 @@ async function noteMenu(n) {
     {label: `In ${where}`, kind: 'grid', items: [{ic: '📝', label: 'New note', value: 'new'}, {ic: '🐛', label: 'Dev log', value: 'devlog'}, {ic: '⇩', label: 'Export PDF', value: 'pdf'}]},
     {kind: 'list', items: [
       ...(inEd ? [] : [{ic: n.pinned ? '📍' : '📌', label: n.pinned ? 'Unpin' : 'Pin', value: 'pin'}]),
+      {ic: n.completed ? '↺' : '✓', label: n.completed ? 'Reopen (mark not complete)' : 'Mark complete', value: 'complete'},
+      {ic: '🗄', label: n.archived ? 'Unarchive' : 'Archive', value: 'archive'},
       {ic: '📁', label: 'Move to folder…', value: 'move'}, {ic: '⧉', label: 'Duplicate note', value: 'dup'},
       {ic: '⇪', label: 'Share / copy as text', value: 'share'}, {ic: '🗑', label: 'Delete note', value: 'del', danger: true}]},
   ]});
@@ -891,6 +939,8 @@ async function noteMenu(n) {
   if (k === 'devlog') { if (inEd) await saveNow(); return go(logHash(n.spaceId, n.folderId)); }
   if (k === 'pdf') { if (inEd) await saveNow(); return exportPdfDialog({kind: 'note', id: n.id}); }
   if (k === 'pin') { n.pinned = !n.pinned; await put('notes', n); return route(); }
+  if (k === 'complete') { if (inEd) await saveNow(); await setCompleted(n, 'note', !n.completed); return route(); }
+  if (k === 'archive') { if (inEd) await saveNow(); await setArchived(n, 'note', !n.archived); return route(); }
   if (k === 'move') { if (inEd) return moveNote(); const r = await pickFolder(n.spaceId); if (r) { n.folderId = r.folderId; n.updated = Date.now(); await put('notes', n); route(); } return; }
   if (k === 'dup') {
     if (inEd) await saveNow();
@@ -932,7 +982,9 @@ async function folderMenu(id) {
   const v = await smartMenu({title: '📁 ' + f.name, sub: `${((c) => c + (c === 1 ? ' note' : ' notes'))(S.notes.filter(n => ids.includes(n.folderId)).length)}${open ? ` · ${open} open log items` : ''}`, sections: [
     {label: 'Create in this folder', kind: 'grid', items: [{ic: '📝', label: 'Note', value: 'note'}, {ic: '☑', label: 'Checklist note', value: 'note:checklist'}, {ic: '📁', label: 'Subfolder', value: 'sub'}, ...logGrid()]},
     {label: 'Open', kind: 'grid', items: [{ic: '📂', label: 'Folder', value: 'open'}, {ic: '🐛', label: 'Dev log', value: 'devlog'}, {ic: '⇩', label: 'Export PDF', value: 'pdf'}]},
-    {kind: 'list', items: [{ic: '✎', label: 'Rename', value: 'rename'}, {ic: '↪', label: 'Move…', value: 'move'}, {ic: '🗑', label: 'Delete folder', value: 'del', danger: true}]},
+    {kind: 'list', items: [{ic: f.completed ? '↺' : '✓', label: f.completed ? 'Reopen folder' : 'Mark folder complete', value: 'complete'},
+      {ic: '🗄', label: f.archived ? 'Unarchive folder' : 'Archive folder (and everything in it)', value: 'archive'},
+      {ic: '✎', label: 'Rename', value: 'rename'}, {ic: '↪', label: 'Move…', value: 'move'}, {ic: '🗑', label: 'Delete folder', value: 'del', danger: true}]},
   ]});
   if (!v) return;
   const [k, arg] = v.split(':');
@@ -940,6 +992,8 @@ async function folderMenu(id) {
   if (k === 'open') return go('#/f/' + f.id);
   if (k === 'devlog') return go(logHash(f.spaceId, f.id));
   if (k === 'pdf') return exportPdfDialog({kind: 'folder', id});
+  if (k === 'complete') await setCompleted(f, 'folder', !f.completed);
+  if (k === 'archive') { await setArchived(f, 'folder', !f.archived); if (f.archived && S.folder && descendantIds(f.id).includes(S.folder)) return go(f.parentId ? '#/f/' + f.parentId : '#/'); }
   if (k === 'rename') { const n = await promptBox('Rename folder', f.name); if (n) { f.name = n; f.updated = Date.now(); await put('folders', f); } }
   if (k === 'move') { const r = await pickFolder(f.spaceId, descendantIds(f.id), 'Move “' + f.name + '” into…'); if (r) { f.parentId = r.folderId; f.updated = Date.now(); await put('folders', f); } }
   if (k === 'del' && await confirmBox('Delete “' + f.name + '”? Its notes and subfolders move up one level.', 'Delete folder')) {
@@ -972,6 +1026,7 @@ async function route() {
   if (h === '/search') return renderSearch();
   if (h.startsWith('/log/')) { const [sp, f] = h.slice(5).split('/'); if (!isSpace(sp)) return go('#/'); return renderLog(sp, folderById(f) ? f : null); }
   if (h === '/settings') return renderSettings();
+  if (h === '/archive' || h.startsWith('/archive/')) { const [sp, f] = h.slice(9).split('/'); return renderArchive(isSpace(sp) ? sp : null, folderById(f) ? f : null); }
   if (h.startsWith('/f/')) {
     const f = folderById(h.slice(3));
     if (!f) return go('#/');
@@ -993,7 +1048,9 @@ async function cardHTML(n, ex, showPath = true) {
   const meta = [];
   if (n.priority) meta.push(`<span class="p${n.priority}" title="${PRI[n.priority]} priority">${'!'.repeat(n.priority)}</span>`);
   const di = dueInfo(n);
-  if (di) meta.push(`<span class="badge ${di.cls}">⏰ ${di.label}</span>`);
+  if (n.completed) meta.push(`<span class="badge b-done">✓ Completed ${fmtDay(n.completed)}</span>`);
+  else if (di) meta.push(`<span class="badge ${di.cls}">⏰ ${di.label}</span>`);
+  if (n.archived) meta.push(`<span class="badge b-arch">🗄 Archived ${fmtDay(n.archived)}</span>`);
   meta.push(`<span>${fmtDate(n.updated)}</span>`);
   const path = pathLabel(n);
   if (showPath && (S.space === 'all' || S.space === 'upcoming' || location.hash === '#/search')) meta.push(`<span><span class="dot" style="--c:${sp.color}"></span>${esc(sp.name)}${path ? ' / ' + esc(path) : ''}</span>`);
@@ -1006,7 +1063,7 @@ async function cardHTML(n, ex, showPath = true) {
   if (cs) meta.push(`<span>🎨 ${cs}</span>`);
   const lo = (n.blocks || []).filter(b => b.type === 'logitem' ? b.status !== 'resolved' : b.tag?.cat && TAGGABLE(b) && b.tag.status !== 'resolved').length;
   if (lo) meta.push(`<span title="Open log items and tagged blocks">🐛 ${lo}</span>`);
-  return `<div class="card ${n.done ? 'is-done' : ''}" style="--c:${sp.color}" data-id="${n.id}">
+  return `<div class="card ${n.done || n.completed ? 'is-done' : ''} ${n.archived ? 'is-arch' : ''}" style="--c:${sp.color}" data-id="${n.id}">
     <div class="grow"><h3>${n.pinned ? '📌 ' : ''}${esc(n.title || 'Untitled')}</h3>
     <p>${ex ?? excerpt(n)}</p>
     <div class="meta">${meta.join('')}${(n.tags || []).map(t => `<span class="tag">#${esc(t)}</span>`).join('')}</div></div>${thumb}</div>`;
@@ -1024,24 +1081,32 @@ async function renderList() {
     }
     if (!body) body = `<div class="empty">Nothing due.<br>Set a due date on any note and it shows up here, across all spaces.</div>`;
   } else {
-    const notes = sortNotes(mode === 'all' ? [...S.notes] : S.notes.filter(n => n.spaceId === mode && (n.folderId || null) === (S.folder || null)), S.sort);
+    const notes = sortNotes(mode === 'all' ? liveNotes() : S.notes.filter(n => n.spaceId === mode && (n.folderId || null) === (S.folder || null) && !n.archived), S.sort);
+    const cur = folderById(S.folder), archUp = cur && archivedAncestor(cur.id);
+    if (archUp) body += `<div class="st-bar arch">🗄 ${archUp === cur ? 'This folder was archived ' + fmtDay(cur.archived) : 'Inside archived folder “' + esc(archUp.name) + '”'}<button class="btn ghost sm" data-unarch-f="${archUp.id}">Unarchive</button></div>`;
+    else if (cur?.completed) body += `<div class="st-bar ok">✓ Folder completed ${fmtDay(cur.completed)}<button class="btn ghost sm" data-reopen-f="${cur.id}">Reopen</button></div>`;
     if (inSpace) {
       crumbs = `<div class="crumbs" id="crumbs"><button data-crumb="" class="${S.folder ? '' : 'cur'}">${esc(spaceById(mode).name)}</button>` +
         folderPath(S.folder).map((f, i, a) => `<span>›</span><button data-crumb="${f.id}" class="${i === a.length - 1 ? 'cur' : ''}">${esc(f.name)}</button>`).join('') + `</div>`;
       body += childFolders(mode, S.folder).map(f => {
-        const ids = descendantIds(f.id), c = S.notes.filter(n => ids.includes(n.folderId)).length;
-        const sub = S.folders.filter(x => x.parentId === f.id).length;
-        return `<div class="folder" data-folder="${f.id}"><span class="ic">📁</span><span class="grow">${esc(f.name)}</span><span class="muted">${sub ? sub + ' folders · ' : ''}${c} notes</span><button class="icon-btn" data-fmenu="${f.id}" style="width:36px;height:36px;font-size:18px">⋮</button></div>`;
+        const ids = descendantIds(f.id), c = S.notes.filter(n => ids.includes(n.folderId) && !isArch(n)).length;
+        const sub = S.folders.filter(x => x.parentId === f.id && !x.archived).length;
+        return `<div class="folder ${f.completed ? 'is-done' : ''}" data-folder="${f.id}"><span class="ic">${f.completed ? '✅' : '📁'}</span><span class="grow">${esc(f.name)}</span><span class="muted">${sub ? sub + ' folders · ' : ''}${c} notes</span><button class="icon-btn" data-fmenu="${f.id}" style="width:36px;height:36px;font-size:18px">⋮</button></div>`;
       }).join('');
     }
-    const pinned = notes.filter(n => n.pinned), rest = notes.filter(n => !n.pinned);
+    const pinned = notes.filter(n => n.pinned && !n.completed), rest = notes.filter(n => !n.pinned && !n.completed), done = notes.filter(n => n.completed);
     if (pinned.length) body += `<div class="section-h">Pinned</div>` + await cards(pinned, !inSpace);
     if (rest.length) body += (pinned.length ? `<div class="section-h">Notes</div>` : '') + await cards(rest, !inSpace);
+    if (done.length) body += `<div class="section-h">✓ Completed · ${done.length}</div>` + await cards(done, !inSpace);
+    // v0.3.7: archived things at this level live behind one row
+    const ac = archivedHere(inSpace ? mode : null, inSpace ? S.folder : null).length;
+    if (ac) body += `<div class="folder archrow" data-archive="1"><span class="ic">🗄</span><span class="grow">Archived</span><span class="muted">${ac}</span></div>`;
     if (!body) body = `<div class="empty">${S.folder ? 'This folder is empty.' : 'No notes here yet.'}<br>Tap + to start one.</div>`;
   }
   const dc = dueCount();
   $('#app').innerHTML = `
   <div class="top"><div class="row"><div class="title grow">Notebook</div>
+    <button class="icon-btn" id="bPaste" aria-label="Paste a DesignKit capture" title="Paste a DesignKit capture">📋</button>
     <button class="icon-btn" id="bSearch" aria-label="Search">🔍</button>
     <button class="icon-btn" id="bSettings" aria-label="Settings">⚙️</button></div>
     <div class="chips" id="spaceChips"><button class="chip ${mode === 'upcoming' ? 'on' : ''}" style="--c:#ffb35b" data-space="upcoming">⏰ Due${dc ? ' · ' + dc : ''}</button>${spaceChips(mode)}</div>
@@ -1050,6 +1115,7 @@ async function renderList() {
   <div class="list">${body}</div>
   <button class="fab" id="fab" aria-label="New note">+</button>`;
   $('#bSearch').onclick = () => go('#/search');
+  $('#bPaste').onclick = pasteCapture;
   $('#bSettings').onclick = () => go('#/settings');
   $('#spaceChips').onclick = e => { const c = e.target.closest('[data-space]'); if (!c) return; S.space = c.dataset.space; S.folder = null; localStorage.setItem('nb-space', S.space); go('#/'); };
   $('#sortSel') && ($('#sortSel').onchange = e => { S.sort = e.target.value; localStorage.setItem('nb-sort', S.sort); renderList(); });
@@ -1060,12 +1126,88 @@ async function renderList() {
   $('.list').onclick = e => {
     const fm = e.target.closest('[data-fmenu]'); if (fm) { e.stopPropagation(); return folderMenu(fm.dataset.fmenu); }
     const f = e.target.closest('[data-folder]'); if (f) return go('#/f/' + f.dataset.folder);
-    const c = e.target.closest('.card'); if (c) go('#/note/' + c.dataset.id);
+    const c = e.target.closest('.card'); if (c) return go('#/note/' + c.dataset.id);
+    if (e.target.closest('[data-archive]')) return go(archHash(inSpace ? mode : null, inSpace ? S.folder : null));
+    const ua = e.target.closest('[data-unarch-f]'); if (ua) { const x = folderById(ua.dataset.unarchF); return x && setArchived(x, 'folder', false).then(route); }
+    const ro = e.target.closest('[data-reopen-f]'); if (ro) { const x = folderById(ro.dataset.reopenF); return x && setCompleted(x, 'folder', false).then(route); }
   };
   $('#fab').onclick = newNote;
   // v0.3.6: hold a note or folder for its menu; hold + for everything you can create here
-  onHold($('.list'), '.card, .folder', el => el.dataset.folder ? folderMenu(el.dataset.folder) : noteMenu(S.notes.find(n => n.id === el.dataset.id)), '[data-fmenu]');
+  onHold($('.list'), '.card, .folder:not(.archrow)', el => el.dataset.folder ? folderMenu(el.dataset.folder) : noteMenu(S.notes.find(n => n.id === el.dataset.id)), '[data-fmenu]');
   onHold($('#fab'), '#fab', () => createMenu());
+}
+/* ---------- v0.3.7: 📋 Paste a DesignKit capture ----------
+   On iPhone, home-screen apps don't share storage, so DesignKit's "Copy for NotesDB" puts the marked-up screenshot and its
+   numbered pins on the clipboard as text. This turns it into the same note DesignKit would have written directly
+   (Projects › <Project> › Design changes); pasting an updated capture again updates that note and keeps anything added by hand. */
+const DK_MARK = 'DESIGNKIT-CAPTURE v1\n';
+async function pasteCapture() {
+  let txt = '';
+  try { txt = await navigator.clipboard.readText(); } catch { return toast('Couldn’t read the clipboard — allow Paste when asked'); }
+  if (!txt.startsWith(DK_MARK)) return toast('No DesignKit capture on the clipboard. In DesignKit: Save → 📋 Copy for NotesDB');
+  let d; try { d = JSON.parse(txt.slice(DK_MARK.length)); } catch { return toast('That capture looks cut off — copy it again'); }
+  const now = Date.now(), sp = S.spaces.find(s => s.id === 'projects') || S.spaces.find(s => /project/i.test(s.name)) || S.spaces[0];
+  const ensure = async (name, parentId) => {
+    let f = S.folders.find(x => x.spaceId === sp.id && (x.parentId || null) === parentId && x.name.toLowerCase() === name.toLowerCase());
+    if (!f) { f = {id: uid(), spaceId: sp.id, parentId, name, created: now, updated: now}; await put('folders', f); S.folders.push(f); }
+    return f;
+  };
+  const pf = await ensure(d.project || 'Unsorted', null), dc = await ensure('Design changes', pf.id);
+  let note = d.noteId && S.notes.find(n => n.id === d.noteId);
+  const old = new Map((note?.blocks || []).filter(b => b.type === 'changespec' && b.pinId).map(b => [b.pinId, b]));
+  if (note) { for (const b of note.blocks.filter(b => b.dk && b.attId)) { await del('attachments', b.attId); S.urlCache.delete(b.attId); } }
+  else { note = {id: d.noteId || uid(), spaceId: sp.id, folderId: dc.id, title: '', tags: [], pinned: false, priority: 0, due: null, done: false, created: now, blocks: []}; S.notes.push(note); }
+  const blob = await (await fetch(d.image)).blob();
+  const att = {id: uid(), noteId: note.id, blob, mime: blob.type, name: (d.fileName || 'capture') + (blob.type === 'image/png' ? '.png' : '.jpg'), size: blob.size, created: now};
+  await put('attachments', att);
+  const pins = (d.pins || []).sort((a, b) => a.n - b.n), user = (note.blocks || []).filter(b => !b.dk);
+  note.title = `${d.screen || 'Screen'} — design review`;
+  if (!note.tags.includes('design')) note.tags.push('design');
+  note.blocks = [
+    {id: uid(), type: 'text', dk: true, content: `Captured in DesignKit · ${new Date(d.created || now).toLocaleString([], {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'})} · ${pins.length} change${pins.length === 1 ? '' : 's'}`},
+    {id: uid(), type: 'image', dk: true, attId: att.id, caption: `${d.project || ''} › ${d.screen || ''}`},
+    ...pins.map(p => { const o = old.get(p.id); return {id: o?.id || uid(), type: 'changespec', dk: true, source: 'designkit', pinId: p.id, pin: p.n, project: d.project, target: d.screen,
+      element: p.element || '', before: p.before || '', after: p.after || '', why: p.why || '', status: o?.status || 'proposed'}; }),
+    ...user];
+  note.updated = now; await put('notes', note); rebuildTerms();
+  toast(old.size ? 'Capture updated ✓' : 'Capture added ✓'); go('#/note/' + note.id);
+}
+
+/* ---------- v0.3.7: Archived view (#/archive[/space[/folder]]) ---------- */
+// Things archived directly (not the contents of an archived folder) at or below a place; null space = everywhere.
+function archivedHere(spaceId, folderId) {
+  const ids = folderId ? descendantIds(folderId) : null;
+  const inScope = x => (!spaceId || x.spaceId === spaceId) && (!ids || ids.includes(x.folderId ?? x.parentId ?? null)) ;
+  const fs = S.folders.filter(f => f.archived && f.id !== folderId && inScope(f) && !archivedAncestor(f.parentId));
+  const ns = S.notes.filter(n => n.archived && inScope(n) && !archivedAncestor(n.folderId));
+  return [...fs.map(f => ({f})), ...ns.map(n => ({n}))];
+}
+const archHash = (spaceId, folderId) => '#/archive' + (spaceId ? '/' + spaceId + (folderId ? '/' + folderId : '') : '');
+async function renderArchive(spaceId, folderId) {
+  if (N) { await saveNow(); N = null; }
+  const items = archivedHere(spaceId, folderId);
+  const fs = items.filter(x => x.f).map(x => x.f).sort((a, b) => b.archived - a.archived);
+  const ns = items.filter(x => x.n).map(x => x.n).sort((a, b) => b.archived - a.archived);
+  let body = '';
+  if (fs.length) body += `<div class="section-h">Folders · ${fs.length}</div>` + fs.map(f => {
+    const ids = descendantIds(f.id), c = S.notes.filter(n => ids.includes(n.folderId)).length, path = [spaceById(f.spaceId).name, ...folderPath(f.parentId).map(x => x.name)].join(' / ');
+    return `<div class="folder" data-folder="${f.id}"><span class="ic">🗄</span><span class="grow">${esc(f.name)}<div class="muted" style="font-size:12px">${esc(path)} · ${c} notes · archived ${fmtDay(f.archived)}</div></span><button class="btn ghost sm" data-unarch="f:${f.id}">Unarchive</button></div>`;
+  }).join('');
+  if (ns.length) body += `<div class="section-h">Notes · ${ns.length}</div>` + (await Promise.all(ns.map(n => cardHTML(n, undefined, true)))).join('');
+  if (!body) body = `<div class="empty">Nothing archived here.<br>Hold a note or folder (or tap ⋮) and choose Archive to put it away without deleting it.</div>`;
+  const where = spaceId ? [spaceById(spaceId).name, ...folderPath(folderId).map(f => f.name)].join(' / ') : 'All spaces';
+  $('#app').innerHTML = `
+  <div class="top"><div class="row"><button class="icon-btn" id="bBack">←</button>
+    <div class="grow"><div class="title" style="font-size:18px">🗄 Archived</div><div class="muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(where)} · hidden from lists, Due, search and exports</div></div></div></div>
+  <div class="list">${body}</div>`;
+  $('#bBack').onclick = () => go(S.lastList || '#/');
+  $('.list').onclick = async e => {
+    const u = e.target.closest('[data-unarch]');
+    if (u) { e.stopPropagation(); const [k, id] = u.dataset.unarch.split(':'); const x = k === 'f' ? folderById(id) : S.notes.find(n => n.id === id); if (x) { await setArchived(x, k === 'f' ? 'folder' : 'note', false); renderArchive(spaceId, folderId); } return; }
+    const f = e.target.closest('[data-folder]'); if (f) return go('#/f/' + f.dataset.folder);
+    const c = e.target.closest('.card'); if (c) go('#/note/' + c.dataset.id);
+  };
+  onHold($('.list'), '.card, .folder', el => el.dataset.folder ? folderMenu(el.dataset.folder) : noteMenu(S.notes.find(n => n.id === el.dataset.id)), '[data-unarch]');
 }
 async function newNote(spaceId, folderId, firstType) {
   if (typeof spaceId !== 'string') { const inSpace = isSpace(S.space); spaceId = inSpace ? S.space : S.spaces[0].id; folderId = inSpace ? S.folder : null; }
@@ -1085,7 +1227,7 @@ function renderSearch() {
     <input id="q" class="grow" placeholder="Search all notes…" value="${esc(SF.q)}" autocomplete="off" enterkeyhint="search"></div>
     <div class="chips" id="sSpace">${spaceChips(SF.space)}</div>
     <div class="row" style="padding-top:6px">
-      <select id="sType" class="grow"><option value="">Anything</option>${[['due', 'Has open due date'], ['overdue', 'Overdue'], ['high', 'High priority'], ['checklist', 'Has checklist'], ['list', 'Has list'], ['table', 'Has table'], ['image', 'Has image'], ['file', 'Has attachment'], ['code', 'Has code'], ['changespec', 'Has change request'], ['logitem', 'Has log item'], ['tagged', 'Has tagged block']].map(([v, l]) => `<option ${SF.type === v ? 'selected' : ''} value="${v}">${l}</option>`).join('')}</select>
+      <select id="sType" class="grow"><option value="">Anything</option>${[['due', 'Has open due date'], ['overdue', 'Overdue'], ['high', 'High priority'], ['checklist', 'Has checklist'], ['list', 'Has list'], ['table', 'Has table'], ['image', 'Has image'], ['file', 'Has attachment'], ['code', 'Has code'], ['changespec', 'Has change request'], ['logitem', 'Has log item'], ['tagged', 'Has tagged block'], ['completed', 'Completed'], ['archived', 'Archived']].map(([v, l]) => `<option ${SF.type === v ? 'selected' : ''} value="${v}">${l}</option>`).join('')}</select>
       <select id="sTag" class="grow"><option value="">Any tag</option>${allTags.map(t => `<option ${SF.tag === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
     </div></div>
   <div class="list" id="results"></div>`;
@@ -1135,9 +1277,12 @@ async function renderEditor(id) {
   <div class="top" style="border-bottom-color:${sp.color}"><div class="row">
     <button class="icon-btn" id="bBack">←</button>
     <div class="grow muted">${N.created ? 'Created ' + fmtDate(N.created) : ''}</div>
+    <button class="icon-btn" id="bDone" title="${N.completed ? 'Reopen' : 'Mark complete'}" aria-label="Mark complete">${N.completed ? '✅' : '☐'}</button>
     <button class="icon-btn" id="bPin" title="Pin">${N.pinned ? '📌' : '📍'}</button>
     <button class="icon-btn" id="bMore">⋯</button></div></div>
   <div class="ed">
+    ${isArch(N) ? `<div class="st-bar arch">🗄 ${N.archived ? 'Archived ' + fmtDay(N.archived) : 'In archived folder “' + esc(archivedAncestor(N.folderId).name) + '”'}<button class="btn ghost sm" id="bUnarch">Unarchive</button></div>` : ''}
+    ${N.completed ? `<div class="st-bar ok">✓ Completed ${fmtDay(N.completed)}<button class="btn ghost sm" id="bReopen">Reopen</button></div>` : ''}
     <input class="ed-title" placeholder="Title" value="${esc(N.title)}" data-predict enterkeyhint="next">
     <div class="ed-meta">
       <select id="spaceSel">${S.spaces.map(s => `<option value="${s.id}" ${s.id === N.spaceId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
@@ -1145,13 +1290,13 @@ async function renderEditor(id) {
     </div>
     <div class="plan">
       <div class="full"><button class="folderbtn" id="bFolder">📁 ${esc(sp.name)}${pathLabel(N) ? ' / ' + esc(pathLabel(N)) : ' <span class="muted">(top level)</span>'}</button></div>
-      <div><label>Due</label><input type="datetime-local" id="dueIn" value="${N.due ? toLocalInput(N.due) : ''}"></div>
+      <div><label>Due</label><div class="due-wrap"><input type="datetime-local" id="dueIn" value="${N.due ? toLocalInput(N.due) : ''}"><button class="due-x ${N.due ? '' : 'hidden'}" id="bDueX" aria-label="Clear due date" title="Clear due date">✕</button></div></div>
       <div><label>Priority</label><select id="priIn">${PRI.map((p, i) => `<option value="${i}" ${(N.priority || 0) === i ? 'selected' : ''}>${i ? '!'.repeat(i) + ' ' + p : 'None'}</option>`).join('')}</select></div>
-      ${N.due ? `<div class="full row" style="padding-top:4px">
+      <div class="full row ${N.due ? '' : 'hidden'}" id="dueRow" style="padding-top:4px">
         <label class="row" style="gap:8px;font-size:15px;color:var(--text)"><input type="checkbox" id="doneIn" style="width:22px;height:22px;accent-color:var(--ok)" ${N.done ? 'checked' : ''}>Done</label>
         <div class="grow"></div>
-        <button class="btn ghost sm" id="bClearDue">Clear</button>
-        <button class="btn ghost sm" id="bCal">📅 Calendar</button></div>` : ''}
+        <button class="btn ghost sm" id="bClearDue">Clear date</button>
+        <button class="btn ghost sm" id="bCal">📅 Calendar</button></div>
     </div>
     <div class="addbar" id="addbar">${BLOCK_TYPES.map(t => `<button data-add="${t.type}">${t.label}</button>`).join('')}</div>
     <div id="blocks"></div>
@@ -1164,11 +1309,24 @@ async function renderEditor(id) {
   t.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('#blocks textarea, #blocks input')?.focus(); } };
   $('#spaceSel').onchange = e => { N.spaceId = e.target.value; N.folderId = null; touch(); renderEditor(N.id); };
   $('#bFolder').onclick = moveNote;
-  $('#dueIn').onchange = e => { N.due = e.target.value ? new Date(e.target.value).getTime() : null; N.alerted = false; if (!N.due) N.done = false; touch(); renderEditor(N.id); };
+  // v0.3.7: never re-render while the date picker is open (that's what closed it the moment iOS filled in today's date).
+  // Changes are saved as you pick; only the Done / Clear row next to it updates.
+  const dueIn = $('#dueIn');
+  const dueSync = () => { $('#dueRow').classList.toggle('hidden', !N.due); $('#bDueX').classList.toggle('hidden', !N.due); $('#doneIn').checked = !!N.done; };
+  const dueSet = () => {
+    const v = dueIn.value, t = v ? new Date(v).getTime() : null;
+    if (t === N.due || (v && isNaN(t))) return;
+    N.due = t; N.alerted = false; if (!N.due) N.done = false; touch(); dueSync();
+  };
+  dueIn.oninput = dueSet; dueIn.onchange = dueSet; dueIn.onblur = dueSet;
+  const clearDue = () => { dueIn.value = ''; N.due = null; N.done = false; N.alerted = false; touch(); dueSync(); dueIn.blur(); toast('Due date cleared'); };
+  $('#bDueX').onclick = clearDue; $('#bClearDue').onclick = clearDue;
   $('#priIn').onchange = e => { N.priority = +e.target.value; touch(); };
-  $('#doneIn') && ($('#doneIn').onchange = e => { N.done = e.target.checked; touch(); checkDue(); });
-  $('#bClearDue') && ($('#bClearDue').onclick = () => { N.due = null; N.done = false; N.alerted = false; touch(); renderEditor(N.id); });
-  $('#bCal') && ($('#bCal').onclick = () => addToCalendar(N));
+  $('#doneIn').onchange = e => { N.done = e.target.checked; touch(); checkDue(); };
+  $('#bCal').onclick = () => addToCalendar(N);
+  $('#bDone').onclick = async () => { await saveNow(); await setCompleted(N, 'note', !N.completed); renderEditor(N.id); };
+  $('#bUnarch') && ($('#bUnarch').onclick = async () => { await saveNow(); const a = N.archived ? N : archivedAncestor(N.folderId); await setArchived(a, a === N ? 'note' : 'folder', false); renderEditor(N.id); });
+  $('#bReopen') && ($('#bReopen').onclick = async () => { await saveNow(); await setCompleted(N, 'note', false); renderEditor(N.id); });
   renderTags();
   // v0.3.2: the add bar sits above the blocks and sticks under the top bar; new blocks go below the block you're in (or at the end).
   $('#addbar').style.top = $('.top').offsetHeight + 'px';
@@ -1243,7 +1401,7 @@ async function renderBlocks() {
       case 'file':
         inner = `<div class="file-block"><span class="ic">📄</span><div class="grow"><div>${esc(b.name)}</div><div class="muted">${fmtSize(b.size || 0)}</div></div><button class="btn ghost" data-act="open">Open</button></div>`; break;
       case 'changespec':
-        inner = `<div class="cs"><div class="cs-h"><span>🎨 Change request${b.source && b.source !== 'notebook' ? ` <span class="muted">· from ${esc(b.source)}</span>` : ''}</span>
+        inner = `<div class="cs"><div class="cs-h"><span>${b.pin != null ? `<span class="cs-pin" title="Pin ${esc(b.pin)} on the screenshot">${esc(b.pin)}</span>` : '🎨 '}Change request${b.source && b.source !== 'notebook' ? ` <span class="muted">· from ${esc(b.source)}</span>` : ''}</span>
           <select data-k="status" style="width:auto">${CS_STATUS.map(s => `<option ${b.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
           <label>Project</label><input type="text" data-k="project" data-predict value="${esc(b.project)}" placeholder="e.g. BowlingDB">
           <label>Screen / file</label><input type="text" data-k="target" data-predict value="${esc(b.target)}" placeholder="e.g. index.html › Score entry">
@@ -1591,6 +1749,8 @@ function noteAsText(n) {
   const info = [spaceById(n.spaceId).name + (pathLabel(n) ? ' / ' + pathLabel(n) : '')];
   if (n.due) info.push('Due ' + fmtDue(n.due) + (n.done ? ' (done)' : ''));
   if (n.priority) info.push(PRI[n.priority] + ' priority');
+  if (n.completed) info.push('Completed ' + fmtDay(n.completed));
+  if (n.archived) info.push('Archived ' + fmtDay(n.archived));
   out.push(info.join(' · '));
   if (n.tags?.length) out.push(n.tags.map(t => '#' + t).join(' '));
   for (const b of n.blocks) {
@@ -1608,7 +1768,7 @@ function noteAsText(n) {
     if (b.type === 'logitem') out.push(`### ${logCat(b.cat).label}: ${b.summary || ''} (${LOG_STATUS[b.status] || 'Open'}${b.priority ? ', ' + PRI[b.priority] + ' priority' : ''})` + [['Screen/file', b.area], ['Current', b.current], ['Desired', b.desired], ['Notes', b.notes]].filter(x => x[1]).map(([k, v]) => `\n- ${k}: ${v}`).join(''));
     if (out.length > before + 1 && b.tag?.cat && TAGGABLE(b)) { const tl = out.splice(before, 1)[0]; out[before] = tl + '\n' + out[before]; }
     else if (out.length === before + 1 && b.tag?.cat && TAGGABLE(b)) out.pop();
-    if (b.type === 'changespec') out.push(`### Change request (${b.status})\n- Project: ${b.project || ''}\n- Screen/file: ${b.target || ''}\n- Element: ${b.element || ''}\n- Current: ${b.before || ''}\n- Proposed: ${b.after || ''}\n- Why: ${b.why || ''}`);
+    if (b.type === 'changespec') out.push(`### Change request${b.pin != null ? ' #' + b.pin : ''} (${b.status})\n- Project: ${b.project || ''}\n- Screen/file: ${b.target || ''}\n- Element: ${b.element || ''}\n- Current: ${b.before || ''}\n- Proposed: ${b.after || ''}\n- Why: ${b.why || ''}`);
   }
   return out.filter(Boolean).join('\n\n');
 }
@@ -1963,6 +2123,14 @@ class PdfFlow {
 }
 
 // v0.3.3: list bullets drawn as shapes (the standard PDF fonts have no ◦ ▪ ◆ ▸). An invisible "-" keeps copied text readable.
+// v0.3.7: a numbered marker like DesignKit's pins, so each change lines up with the number on the screenshot
+function pdfPin(fl, label, cx, cy, r = 8) {
+  const n = pdfNum, k = r * 0.5523;
+  const circle = `${n(cx + r)} ${n(cy)} m ${n(cx + r)} ${n(cy + k)} ${n(cx + k)} ${n(cy + r)} ${n(cx)} ${n(cy + r)} c ${n(cx - k)} ${n(cy + r)} ${n(cx - r)} ${n(cy + k)} ${n(cx - r)} ${n(cy)} c ${n(cx - r)} ${n(cy - k)} ${n(cx - k)} ${n(cy - r)} ${n(cx)} ${n(cy - r)} c ${n(cx + k)} ${n(cy - r)} ${n(cx + r)} ${n(cy - k)} ${n(cx + r)} ${n(cy)} c`;
+  fl.color([0.9, 0.28, 0.3]); fl.op(circle + ' f');
+  const t = pdfText(String(label)), size = t.length > 2 ? 7 : 8.5;
+  fl.textAt(cx - pdfW(t, 'F2', size) / 2, cy - size * 0.36, t, 'F2', size, [1, 1, 1]);
+}
 function pdfListShape(fl, shape, cx, cy, base) {
   const n = pdfNum, c = [0.36, 0.42, 0.55], r = 1.9, k = r * 0.5523;
   const circle = () => `${n(cx + r)} ${n(cy)} m ${n(cx + r)} ${n(cy + k)} ${n(cx + k)} ${n(cy + r)} ${n(cx)} ${n(cy + r)} c ${n(cx - k)} ${n(cy + r)} ${n(cx - r)} ${n(cy + k)} ${n(cx - r)} ${n(cy)} c ${n(cx - r)} ${n(cy - k)} ${n(cx - k)} ${n(cy - r)} ${n(cx)} ${n(cy - r)} c ${n(cx + k)} ${n(cy - r)} ${n(cx + r)} ${n(cy - k)} ${n(cx + r)} ${n(cy)} c`;
@@ -1996,21 +2164,25 @@ async function pdfImage(attId, cache) {
 }
 
 // Build the tree to export. Scope: {kind:'all'|'space'|'folder'|'note', id}
-function pdfTree(scope, nested) {
+// v0.3.7: sel = {off: Set of 's:id' / 'f:id' / 'n:id' keys left out, arch: include archived}. Archived things are left out unless sel.arch.
+function pdfTree(scope, nested, sel) {
+  const off = sel?.off || new Set(), arch = !!sel?.arch;
   const order = arr => sortNotes([...arr], S.sort);
   const folderNode = (spaceId, f, depth) => {
-    const kids = childFolders(spaceId, f ? f.id : null);
-    return {kind: 'folder', folder: f, spaceId, name: f ? f.name : spaceById(spaceId).name,
-      notes: order(S.notes.filter(n => n.spaceId === spaceId && (n.folderId || null) === (f ? f.id : null))),
+    const kids = childFolders(spaceId, f ? f.id : null, arch).filter(k => !off.has('f:' + k.id));
+    const node = {kind: 'folder', folder: f, spaceId, name: f ? f.name : spaceById(spaceId).name,
+      notes: order(S.notes.filter(n => n.spaceId === spaceId && (n.folderId || null) === (f ? f.id : null) && (arch || !n.archived) && !off.has('n:' + n.id))),
       folders: nested || depth === 0 && scope.kind === 'all' ? kids.map(k => folderNode(spaceId, k, depth + 1)) : [],
       skipped: nested ? [] : kids.map(k => k.name)};
+    if (off.size) node.folders = node.folders.filter(k => pdfCount(k) > 0); // a folder whose notes were all unticked drops out
+    return node;
   };
   if (scope.kind === 'note') return null;
   if (scope.kind === 'folder') { const f = folderById(scope.id); return folderNode(f.spaceId, f, 0); }
   if (scope.kind === 'space') return folderNode(scope.id, null, 0);
   // all spaces: each space becomes a top-level section
   return {kind: 'root', name: 'All notes', notes: [], skipped: [],
-    folders: S.spaces.map(s => { const r = folderNode(s.id, null, nested ? 0 : 1); r.isSpace = true; if (!nested) r.folders = []; return r; })};
+    folders: S.spaces.filter(s => !off.has('s:' + s.id)).map(s => { const r = folderNode(s.id, null, nested ? 0 : 1); r.isSpace = true; if (!nested) r.folders = []; return r; }).filter(r => !off.size || pdfCount(r) > 0)};
 }
 function pdfCount(node) { return node.notes.length + node.folders.reduce((a, f) => a + pdfCount(f), 0); }
 
@@ -2018,7 +2190,8 @@ async function buildPdf(scope, opts) {
   const imgCache = new Map();
   const exported = new Date();
   const single = scope.kind === 'note' ? S.notes.find(n => n.id === scope.id) : null;
-  const tree = single ? null : pdfTree(scope, opts.nested);
+  const tree = single ? null : pdfTree(scope, opts.nested, opts.sel);
+  const skipB = opts.skipBlocks || new Set(), blocksOf = n => (n.blocks || []).filter(b => !skipB.has(b.id));
   // Number every section: items = notes first, then subfolders (matches the list view)
   const toc = [];
   const number = (node, prefix, depth) => {
@@ -2029,7 +2202,7 @@ async function buildPdf(scope, opts) {
   if (tree) number(tree, '', 0);
   const allNotes = single ? [single] : toc.filter(t => t.type === 'note').map(t => t.note);
   let imgCount = 0;
-  for (const n of allNotes) for (const b of n.blocks || []) {
+  for (const n of allNotes) for (const b of blocksOf(n)) {
     const id = b.type === 'image' ? b.attId : b.type === 'changespec' ? b.shotAttId : null;
     if (id && opts.images) { if (await pdfImage(id, imgCache)) imgCount++; }
   }
@@ -2042,7 +2215,8 @@ async function buildPdf(scope, opts) {
   const header = fl => {
     fl.para(opts.title, {font: 'F2', size: 22, lead: 27, gap: 4});
     const bits = [`Exported ${dateStr} from Notebook`, `Scope: ${scopeLabel}`];
-    if (!single) bits.push(opts.nested ? 'includes nested folders' : 'this level only');
+    if (!single && !opts.picked) bits.push(opts.nested ? 'includes nested folders' : 'this level only');
+    if (opts.leftOut) bits.push('left out on purpose: ' + opts.leftOut);
     bits.push(`${allNotes.length} note${allNotes.length === 1 ? '' : 's'}`);
     if (opts.images) bits.push(`${imgCount} image${imgCount === 1 ? '' : 's'}`); else bits.push('images left out');
     fl.para(bits.join('  ·  '), {size: 8.5, rgb: GRAY, gap: 4});
@@ -2070,6 +2244,8 @@ async function buildPdf(scope, opts) {
     if (n.pinned) meta.push('Pinned');
     if (n.priority) meta.push(PRI[n.priority] + ' priority');
     if (n.due) meta.push('Due ' + fmtD(n.due) + (n.done ? ' (done)' : ''));
+    if (n.completed) meta.push('Completed ' + fmtD(n.completed));
+    if (n.archived) meta.push('Archived ' + fmtD(n.archived));
     if (n.tags?.length) meta.push(n.tags.map(t => '#' + t).join(' '));
     fl.para(meta.join('  ·  '), {size: 8.5, rgb: GRAY, gap: 8});
     let fig = 0, figs = [];
@@ -2125,22 +2301,71 @@ async function buildPdf(scope, opts) {
         fl.y = (broke ? ty : Math.min(fl.y - (f.portrait ? h : 0), ty)) - 14;
         if (fl.y < PG.bottom) fl.newPage();
       };
+      // v0.3.7: a marked-up screenshot (DesignKit pins) with its numbered changes beside it, one figure for the lot.
+      const drawMarked = f => {
+        let w = f.portrait ? Math.min(third, 175) : PG.cw, h = w * f.img.h / f.img.w;
+        const lim = f.portrait ? Math.min(380, PG.top - PG.bottom - 60) : Math.min(maxH, 360);
+        if (h > lim) { w *= lim / h; h = lim; }
+        const textX = f.portrait ? PG.m + w + 18 : PG.m, textW = (f.portrait ? PG.cw - w - 18 : PG.cw) - 24;
+        const cnt = f.marks.length;
+        const cap = pdfWrap(pdfText(`${f.label}${f.caption ? ' — ' + f.caption : ''}  ·  ${cnt} marked change${cnt === 1 ? '' : 's'}`), 'F2', 10, PG.cw);
+        const items = f.marks.map((m, j) => {
+          const L = [], head = m.element || m.after || 'Change';
+          pdfWrap(pdfText(head), 'F2', 10, textW).forEach(t => L.push([t, 'F2', 10, DARK, 12.5]));
+          for (const [k, v] of [['Now', m.before], ['Change', m.after], ['Why', m.why]]) if (v && !(k === 'Change' && !m.element)) pdfWrap(pdfText(k + ': ' + v), 'F1', 9.5, textW).forEach(t => L.push([t, 'F1', 9.5, DARK, 12]));
+          L.push([pdfText((m.status || 'proposed') + (m.source ? ' · from ' + m.source : '')), 'F3', 8, GRAY, 11]);
+          return {pin: m.pin ?? j + 1, L};
+        });
+        const nl = (f.notes || '').split('\n').map(l => l.trim()).filter(Boolean);
+        if (nl.length) items.push({pin: null, L: nl.flatMap(l => pdfWrap(pdfText(l), 'F1', 9.5, textW + 24).map(t => [t, 'F1', 9.5, DARK, 12]))});
+        const capH = cap.length * 13 + 4;
+        fl.need(Math.min(capH + h + 10, PG.top - PG.bottom));
+        cap.forEach((ln, i) => fl.textAt(PG.m, fl.y - 10 - i * 13, ln, 'F2', 10, DARK));
+        fl.y -= capH;
+        fl.image(f.img, f.portrait ? PG.m : PG.m + (PG.cw - w) / 2, fl.y - h, w, h);
+        let ty = f.portrait ? fl.y : fl.y - h - 8, broke = false;
+        for (const it of items) {
+          const ih = it.L.reduce((a, l) => a + l[4], 0) + 7;
+          if (ty - Math.min(ih, 40) < PG.bottom) { fl.newPage(); ty = fl.y; broke = true; }
+          if (it.pin != null) pdfPin(fl, it.pin, textX + 8, ty - 8);
+          const x = it.pin != null ? textX + 24 : textX;
+          for (const [t, font, size, rgb, lead] of it.L) { if (ty - lead < PG.bottom) { fl.newPage(); ty = fl.y; broke = true; } fl.textAt(x, ty - size, t, font, size, rgb); ty -= lead; }
+          ty -= 7;
+        }
+        fl.y = (broke ? ty : Math.min(fl.y - (f.portrait ? h : 0), ty)) - 14;
+        if (fl.y < PG.bottom) fl.newPage();
+      };
       for (const f of figs) {
-        if (f.notes) { drawRow(); drawShot(f); }
+        if (f.marks?.length) { drawRow(); drawMarked(f); }
+        else if (f.notes) { drawRow(); drawShot(f); }
         else if (!f.portrait) { drawRow(); row = [f]; drawRow(); } else { row.push(f); if (row.length === 3) drawRow(); }
       }
       drawRow(); figs = [];
     };
-    const addFig = (attId, caption, notes) => {
+    const addFig = (attId, caption, notes, marks) => {
       const img = opts.images && imgCache.get(attId);
       const label = figLabel();
       notes = (notes || '').trim();
-      if (!img) { flushFigs(); fl.para(`[${label}: image${caption ? ' — ' + caption : ''}${opts.images ? ' (missing)' : ' (left out)'}]`, {font: 'F3', size: 9, rgb: GRAY}); if (notes) fl.para(notes, {size: 10}); return; }
-      figs.push({img, label, caption, notes, portrait: img.h / img.w > 1.25});
+      if (!img) {
+        flushFigs(); fl.para(`[${label}: image${caption ? ' — ' + caption : ''}${opts.images ? ' (missing)' : ' (left out)'}]`, {font: 'F3', size: 9, rgb: GRAY}); if (notes) fl.para(notes, {size: 10});
+        for (const m of marks || []) fl.para(`#${m.pin ?? '?'}  ${[m.element, m.before && 'Now: ' + m.before, m.after && 'Change: ' + m.after, m.why && 'Why: ' + m.why].filter(Boolean).join('  ·  ')}  (${m.status || 'proposed'})`, {size: 9.5, x: PG.m + 8, w: PG.cw - 8, gap: 2});
+        return;
+      }
+      figs.push({img, label, caption, notes, marks, portrait: img.h / img.w > 1.25});
     };
-    for (const b of n.blocks || []) {
+    // v0.3.7: change requests that belong to a screenshot are printed with it, by their pin number, instead of one by one.
+    // DesignKit writes the marked-up picture as an image block followed by one change request per pin (pin: n);
+    // older ones carry their own copy of the shot (shotAttId) — those sharing a shot are grouped the same way.
+    const used = new Set();
+    const pinsAfter = k => { const out = []; for (let j = k + 1; j < bl.length && bl[j].type !== 'image'; j++) if (bl[j].type === 'changespec' && bl[j].pin != null && !bl[j].shotAttId) out.push(bl[j]); return out.sort((a, b) => (+a.pin || 0) - (+b.pin || 0)); };
+    const sameShot = k => bl.filter((x, j) => j >= k && x.type === 'changespec' && x.shotAttId === bl[k].shotAttId);
+    const bl = blocksOf(n);
+    for (let bi = 0; bi < bl.length; bi++) {
+      const b = bl[bi];
       const tg = b.tag?.cat && TAGGABLE(b) ? b.tag : null;
-      if (b.type === 'image') { addFig(b.attId, tg ? `[${tagText(tg)}]${b.caption ? ' ' + b.caption : ''}` : b.caption, b.notes); continue; }
+      if (used.has(b.id)) continue;
+      if (b.type === 'image') { const ms = pinsAfter(bi); ms.forEach(m => used.add(m.id)); addFig(b.attId, tg ? `[${tagText(tg)}]${b.caption ? ' ' + b.caption : ''}` : b.caption, b.notes, ms); continue; }
+      if (b.type === 'changespec' && b.shotAttId) { const ms = sameShot(bi); if (ms.length > 1 || b.pin != null) { ms.forEach(m => used.add(m.id)); addFig(b.shotAttId, [b.project, b.target].filter(Boolean).join(' › ') || 'Change requests', '', ms); continue; } }
       flushFigs();
       if (tg) { // v0.3.6: a coloured tag line above a tagged block
         fl.need(30); const rgb = hexRGB(logCat(tg.cat).c);
@@ -2207,7 +2432,7 @@ async function buildPdf(scope, opts) {
         case 'file': fl.para(`Attachment (not included): ${b.name || 'file'}${b.size ? ' (' + fmtSize(+b.size) + ')' : ''}`, {font: 'F3', size: 9.5, rgb: GRAY}); break;
         case 'changespec': {
           fl.need(60);
-          fl.para(`Change request  ·  ${b.status || 'proposed'}${b.source ? '  ·  from ' + b.source : ''}`, {font: 'F2', size: 10.5, gap: 2});
+          fl.para(`Change request${b.pin != null ? ' #' + b.pin : ''}  ·  ${b.status || 'proposed'}${b.source ? '  ·  from ' + b.source : ''}`, {font: 'F2', size: 10.5, gap: 2});
           for (const [k, v] of [['Project', b.project], ['Screen/file', b.target], ['Element', b.element], ['Current', b.before], ['Proposed', b.after], ['Why', b.why]]) {
             if (!v) continue;
             const lines = pdfWrap(pdfText(v), 'F1', 10, PG.cw - 90);
@@ -2315,28 +2540,117 @@ function pdfSerialize(pages, imgCache, title) {
   return new Blob(parts, {type: 'application/pdf'});
 }
 
+// v0.3.7: the tree of what can go into an export — spaces › folders › notes › blocks, in the same order the PDF numbers them.
+function pdfPickBlockLabel(b) {
+  const ic = (BLOCK_TYPES.find(t => t.type === b.type)?.label || '▪').split(' ')[0];
+  const t = b.type === 'logitem' ? b.summary : b.type === 'changespec' ? (b.pin != null ? '#' + b.pin + ' ' : '') + ([b.element, b.after].filter(Boolean).join(' → ') || 'Change request') : blockSummary(b, 70);
+  return ic + ' ' + (t || '(empty ' + blockTypeLabel(b.type).toLowerCase() + ')');
+}
+function pdfPickNodes(scope, arch) {
+  const noteNode = n => ({key: 'n:' + n.id, kind: 'note', label: n.title || 'Untitled', arch: !!n.archived, done: !!n.completed,
+    kids: (n.blocks || []).filter(b => b.type !== 'divider' && !(b.type === 'text' && !(b.content || '').trim() && !b.tag)).map(b => ({key: 'b:' + b.id, kind: 'block', label: pdfPickBlockLabel(b), kids: []}))});
+  const folderKids = (spaceId, fid) => [
+    ...sortNotes(S.notes.filter(n => n.spaceId === spaceId && (n.folderId || null) === (fid || null) && (arch || !n.archived)), S.sort).map(noteNode),
+    ...childFolders(spaceId, fid, arch).map(f => ({key: 'f:' + f.id, kind: 'folder', label: f.name, arch: !!f.archived, done: !!f.completed, kids: folderKids(spaceId, f.id)}))];
+  if (scope.kind === 'note') { const n = S.notes.find(x => x.id === scope.id); return n ? noteNode(n).kids : []; }
+  if (scope.kind === 'folder') { const f = folderById(scope.id); return folderKids(f.spaceId, f.id); }
+  if (scope.kind === 'space') return folderKids(scope.id, null);
+  return S.spaces.map(sp => ({key: 's:' + sp.id, kind: 'space', label: sp.name, kids: folderKids(sp.id, null)}));
+}
+
 // Export dialog. scope: {kind:'all'|'space'|'folder'|'note', id}
+// v0.3.7: everything starts ticked; untick whole spaces / folders / notes, or open a note (▸) and untick single blocks.
 async function exportPdfDialog(scope) {
   if (scope.kind === 'note') await saveNow();
   const prefs = (() => { try { return JSON.parse(localStorage.getItem('nb-pdf') || '{}'); } catch { return {}; } })();
   const note = scope.kind === 'note' ? S.notes.find(n => n.id === scope.id) : null;
   const name = note ? (note.title || 'Untitled') : scope.kind === 'all' ? 'All notes' : scope.kind === 'space' ? spaceById(scope.id).name : folderById(scope.id).name;
-  const hasNested = !note && (scope.kind === 'all' ? S.folders.length > 0 : scope.kind === 'space' ? childFolders(scope.id, null).length > 0 : S.folders.some(f => f.parentId === scope.id));
-  const total = note ? 1 : pdfCount(pdfTree(scope, true)), here = note ? 1 : pdfCount(pdfTree(scope, false));
-  const nested = prefs.nested !== false;
+  const P = {arch: false, off: new Set(), open: new Set(scope.kind === 'all' ? S.spaces.map(s => 's:' + s.id) : []), roots: [], byKey: new Map(), parent: new Map()};
+  const build = () => {
+    P.roots = pdfPickNodes(scope, P.arch); P.byKey.clear(); P.parent.clear();
+    const walk = (nodes, par) => nodes.forEach(x => { P.byKey.set(x.key, x); if (par) P.parent.set(x.key, par); walk(x.kids, x); });
+    walk(P.roots, null);
+  };
+  const each = (x, fn) => { fn(x); x.kids.forEach(k => each(k, fn)); };
+  // tri-state: 1 = all in, 0 = out, .5 = partly
+  const state = x => {
+    if (P.off.has(x.key)) return 0;
+    if (!x.kids.length) return 1;
+    const st = x.kids.map(state); return st.every(v => v === 1) ? 1 : st.every(v => v === 0) ? 0 : .5;
+  };
+  const notesIn = x => x.kind === 'note' ? (state(x) > 0 ? 1 : 0) : x.kind === 'block' ? 0 : P.off.has(x.key) ? 0 : x.kids.reduce((a, k) => a + notesIn(k), 0);
+  const notesAll = x => x.kind === 'note' ? 1 : x.kind === 'block' ? 0 : x.kids.reduce((a, k) => a + notesAll(k), 0);
+  const set = (x, on) => {
+    each(x, y => on ? P.off.delete(y.key) : P.off.add(y.key));
+    if (on) for (let p = P.parent.get(x.key); p; p = P.parent.get(p.key)) P.off.delete(p.key); // ticking something inside an unticked folder brings the folder back
+  };
+  const rowsHTML = () => {
+    const out = [];
+    const row = (x, d) => {
+      const st = state(x), isOpen = P.open.has(x.key), hasKids = x.kids.length > 0;
+      const ic = x.kind === 'space' ? '◼ ' : x.kind === 'folder' ? (x.arch ? '🗄 ' : x.done ? '✅ ' : '📁 ') : x.kind === 'note' ? (x.arch ? '🗄 ' : x.done ? '✓ ' : '📝 ') : '';
+      const cnt = x.kind === 'note' ? (hasKids && st === .5 ? `${x.kids.filter(k => state(k)).length}/${x.kids.length} blocks` : '') : x.kind === 'block' ? '' : `${notesIn(x)}/${notesAll(x)}`;
+      out.push(`<div class="pk-row" style="--d:${d}" data-k="${esc(x.key)}">
+        <button class="pk-tw ${hasKids ? '' : 'none'}" data-tw="1" aria-label="${isOpen ? 'Collapse' : 'Expand'}">${isOpen ? '▾' : '▸'}</button>
+        <input type="checkbox" data-ck="1" ${st === 1 ? 'checked' : ''} ${st === .5 ? 'data-mixed="1"' : ''} aria-label="Include ${esc(x.label)}">
+        <span class="pk-l ${x.kind === 'space' || x.kind === 'folder' ? 'f' : ''}" data-ck="1">${ic}${esc(x.label)}</span><span class="pk-c">${cnt}</span></div>`);
+      if (isOpen) x.kids.forEach(k => row(k, d + 1));
+    };
+    P.roots.forEach(x => row(x, 0));
+    return out.join('') || `<div class="muted" style="padding:10px">Nothing here to export.</div>`;
+  };
+  build();
+  const isNote = !!note;
   sheet(`<h4>⇩ Export PDF</h4>
     <div class="muted" style="font-size:14px;margin:-6px 0 12px">${note ? 'This note' : esc(name)} · for sharing in review sessions</div>
     <div class="field"><label>Title</label><input id="pdfTitle" value="${esc(name + ' — review packet')}"></div>
-    ${hasNested ? `<div class="field"><label>What to include</label>
-      <label class="row" style="gap:8px;padding:6px 0"><input type="radio" name="pdfNest" value="1" style="width:20px;height:20px" ${nested ? 'checked' : ''}>This level and everything nested <span class="muted">(${total} notes)</span></label>
-      <label class="row" style="gap:8px;padding:6px 0"><input type="radio" name="pdfNest" value="0" style="width:20px;height:20px" ${nested ? '' : 'checked'}>This level only <span class="muted">(${here} notes, subfolders listed by name)</span></label></div>` : ''}
+    <div class="field"><label>${isNote ? 'Blocks to include' : 'What to include'} <span class="muted" id="pkSum"></span></label>
+      <div class="pk-bar"><button class="chip" data-pk="all">Select all</button><button class="chip" data-pk="none">Deselect all</button>${isNote ? '' : '<button class="chip" data-pk="level">This level only</button><button class="chip" data-pk="expand">Expand all</button>'}</div>
+      <div class="pk" id="pk"></div>
+      ${isNote ? '' : `<label class="row" style="gap:8px;padding:4px 0;font-size:14px"><input type="checkbox" id="pkArch" style="width:20px;height:20px">Show archived notes and folders</label>`}</div>
     <label class="row field" style="gap:8px"><input type="checkbox" id="pdfImg" style="width:20px;height:20px" ${prefs.images === false ? '' : 'checked'}>Include images</label>
     <div class="field"><label>What I want feedback on (optional, printed at the top)</label><textarea id="pdfAsk" rows="3" placeholder="e.g. Group these redesign notes into themes and flag anything missing"></textarea></div>
     <button class="btn" id="pdfGo" style="width:100%">Export PDF</button>`, (el, close) => {
+    const pk = $('#pk', el);
+    const draw = () => {
+      const top = pk.scrollTop; pk.innerHTML = rowsHTML(); pk.scrollTop = top;
+      pk.querySelectorAll('[data-mixed]').forEach(c => c.indeterminate = true);
+      const tot = P.roots.reduce((a, x) => a + notesAll(x), 0), inN = P.roots.reduce((a, x) => a + notesIn(x), 0);
+      const bIn = isNote ? P.roots.filter(x => state(x)).length : 0;
+      $('#pkSum', el).textContent = isNote ? `· ${bIn} of ${P.roots.length} blocks` : `· ${inN} of ${tot} notes`;
+      $('#pdfGo', el).disabled = isNote ? !bIn : !inN;
+      $('#pdfGo', el).textContent = isNote ? 'Export PDF' : `Export PDF · ${inN} note${inN === 1 ? '' : 's'}`;
+    };
+    pk.onclick = e => {
+      const r = e.target.closest('[data-k]'); if (!r) return; const x = P.byKey.get(r.dataset.k); if (!x) return;
+      if (e.target.closest('[data-tw]')) { if (x.kids.length) P.open.has(x.key) ? P.open.delete(x.key) : P.open.add(x.key); }
+      else if (e.target.closest('[data-ck]')) { if (e.target.tagName !== 'INPUT') e.preventDefault(); set(x, state(x) !== 1); }
+      else return;
+      draw();
+    };
+    $('.pk-bar', el).onclick = e => {
+      const b = e.target.closest('[data-pk]'); if (!b) return; const k = b.dataset.pk;
+      if (k === 'all') P.off.clear();
+      if (k === 'none') P.roots.forEach(x => set(x, false));
+      if (k === 'level') P.roots.forEach(x => set(x, x.kind === 'note')); // notes at this level only, no subfolders
+      if (k === 'expand') { const any = [...P.byKey.values()].some(x => x.kind !== 'note' && x.kind !== 'block' && x.kids.length && !P.open.has(x.key));
+        P.byKey.forEach(x => { if (x.kind !== 'note' && x.kind !== 'block' && x.kids.length) any ? P.open.add(x.key) : P.open.delete(x.key); }); b.textContent = any ? 'Collapse all' : 'Expand all'; }
+      draw();
+    };
+    $('#pkArch', el) && ($('#pkArch', el).onchange = e => { P.arch = e.target.checked; build(); draw(); });
+    draw();
     $('#pdfGo', el).onclick = async () => {
+      // turn the ticks into what buildPdf needs: keys left out, blocks left out, and notes with every block unticked
+      const off = new Set(), skipBlocks = new Set(); let outN = 0, outB = 0;
+      P.byKey.forEach(x => {
+        const st = state(x);
+        if (x.kind === 'block') { if (!st) { skipBlocks.add(x.key.slice(2)); const p = P.parent.get(x.key); if (!p || state(p)) outB++; } }
+        else if (!st) { off.add(x.key); if (x.kind === 'note') outN++; }
+      });
+      const leftOut = [outN && `${outN} note${outN === 1 ? '' : 's'}`, outB && `${outB} block${outB === 1 ? '' : 's'}`].filter(Boolean).join(', ');
       const opts = {title: $('#pdfTitle', el).value.trim() || name, images: $('#pdfImg', el).checked, ask: $('#pdfAsk', el).value.trim(),
-        nested: hasNested ? el.querySelector('input[name=pdfNest]:checked')?.value === '1' : true};
-      try { localStorage.setItem('nb-pdf', JSON.stringify({nested: opts.nested, images: opts.images})); } catch {}
+        nested: true, picked: true, sel: {off, arch: P.arch}, skipBlocks, leftOut};
+      try { localStorage.setItem('nb-pdf', JSON.stringify({images: opts.images})); } catch {}
       close(); toast('Building PDF…');
       try {
         const blob = await buildPdf(scope, opts);
